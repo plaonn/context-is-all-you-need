@@ -1,3 +1,10 @@
+import { Graph } from "./graph";
+import {
+  orderedNodes,
+  priority,
+  selectActive,
+  type Signal,
+} from "./view-model";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import {
@@ -164,6 +171,7 @@ export function MapScreen(props: PluginScreenProps) {
   const [filter, setFilter] = useState("all"),
     [collapsed, setCollapsed] = useState<Record<string, boolean>>({}),
     [error, setError] = useState("");
+  const [selected, setSelected] = useState<string | null>(null);
   const [editing, setEditing] = useState<{
     project: string;
     id?: string;
@@ -214,7 +222,7 @@ export function MapScreen(props: PluginScreenProps) {
       onPress={onPress}
       style={{ padding: 5 }}
     >
-      <Text style={{ color: c.accent }}>{label}</Text>
+      <Text style={{ color: c.foreground }}>{label}</Text>
     </Pressable>
   );
   function agentRow(a: Agent) {
@@ -224,7 +232,15 @@ export function MapScreen(props: PluginScreenProps) {
       .find((p) => p.key === proposal.project)
       ?.nodes.find((n) => n.id === proposal.node);
     return (
-      <View key={a.ref.key} style={{ marginLeft: 16, paddingVertical: 4 }}>
+      <View
+        key={a.ref.key}
+        style={{
+          marginLeft: 16,
+          paddingVertical: 4,
+          opacity:
+            Date.now() - Date.parse(a.lastActivityAt) > 3 * 86400000 ? 0.45 : 1,
+        }}
+      >
         <Pressable
           onPress={() =>
             props.navigation?.openAgent({ agentId: a.id, serverId: a.hostId })
@@ -258,76 +274,106 @@ export function MapScreen(props: PluginScreenProps) {
       </View>
     );
   }
-  function renderNode(p: Project, n: Node, depth: number): React.ReactNode {
-    const kids = p.nodes.filter((x) => x.parent === n.id);
-    const descendants = (id: string, seen = new Set<string>()): Agent[] => {
-      if (seen.has(id)) return [];
-      seen.add(id);
-      return [
-        ...agentList.filter((a) => {
-          const x = object(a.metadata["ciayn.node"]);
-          return x.project === p.key && x.node === id;
-        }),
-        ...p.nodes
-          .filter((x) => x.parent === id)
-          .flatMap((x) => descendants(x.id, seen)),
-      ];
-    };
-    const attached = agentList.filter((a) => {
+  function signals(p: Project): Signal[] {
+    return agentList.flatMap((a) => {
       const x = object(a.metadata["ciayn.node"]);
-      return x.project === p.key && x.node === n.id;
+      if (x.project !== p.key || typeof x.node !== "string") return [];
+      return [
+        {
+          node: x.node,
+          waiting:
+            (!!a.requiresAttention && a.attentionReason !== "error") ||
+            ["needs-review", "needs-decision"].includes(
+              String(object(a.metadata["ciayn.summary"]).state),
+            ),
+          error: a.status === "error" || a.attentionReason === "error",
+          running: a.status === "running",
+        },
+      ];
     });
-    const total = descendants(n.id);
-    const waiting = total.filter(
-      (a) =>
-        a.requiresAttention ||
-        ["needs-review", "needs-decision"].includes(
-          String(object(a.metadata["ciayn.summary"]).state),
-        ),
-    ).length;
-    const running = total.filter((a) => a.status === "running").length;
-    const errors = total.filter(
-      (a) => a.status === "error" || a.attentionReason === "error",
-    ).length;
-    const newest = attached
-      .map((a) => object(a.metadata["ciayn.summary"]))
-      .filter((s) => typeof s.at === "string")
-      .sort((a, b) => String(b.at).localeCompare(String(a.at)))[0];
+  }
+  function attached(p: Project, id: string) {
+    return agentList.filter((a) => {
+      const x = object(a.metadata["ciayn.node"]);
+      return x.project === p.key && x.node === id;
+    });
+  }
+  function counts(p: Project, id: string) {
+    const descendants = new Set([id]);
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const n of p.nodes)
+        if (n.parent && descendants.has(n.parent) && !descendants.has(n.id)) {
+          descendants.add(n.id);
+          changed = true;
+        }
+    }
+    const all = signals(p).filter((s) => descendants.has(s.node));
+    return `waiting ${all.filter((s) => s.waiting).length} / running ${all.filter((s) => s.running).length} / error ${all.filter((s) => s.error).length}`;
+  }
+  function openNode(p: Project, id: string) {
+    setFilter(p.key);
+    setSelected(id);
+    setEditing(null);
+  }
+  function renderNode(
+    p: Project,
+    n: Node,
+    depth: number,
+    visible: Set<string>,
+    hidden: Map<string | null, number>,
+    compact = false,
+  ): React.ReactNode {
     const key = p.key + "/" + n.id;
+    const children = orderedNodes(
+      p.nodes.filter((x) => x.parent === n.id && visible.has(x.id)),
+    );
+    const closed = !!collapsed[key];
     return (
       <View
         key={key}
         style={{
-          marginLeft: depth ? 14 : 0,
+          marginLeft: depth ? 16 : 0,
           borderLeftWidth: depth ? 1 : 0,
           borderColor: c.border,
-          paddingLeft: 6,
-          marginVertical: 4,
+          paddingLeft: 8,
+          paddingVertical: 4,
         }}
       >
-        <Pressable
-          onPress={() => setCollapsed((v) => ({ ...v, [key]: !v[key] }))}
+        <View
+          style={{
+            flexDirection: "row",
+            flexWrap: "wrap",
+            alignItems: "center",
+          }}
         >
-          <Text style={text}>
-            {collapsed[key] ? "▸" : "▾"} {n.title} · {n.status} · waiting{" "}
-            {waiting} / running {running} / error {errors}
-          </Text>
-          <Text style={muted}>{String(newest?.line ?? "")}</Text>
-        </Pressable>
-        <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
-          {button("Edit", () => edit(p.key, n))}
-          {button("Add child", () => edit(p.key, undefined, n.id))}
-          {button("Start agent", () => {
-            edit(p.key, n);
-            setWorkspaceId("");
-            setPrompt("");
-          })}
+          {compact &&
+            children.length > 0 &&
+            button(closed ? "▸" : "▾", () =>
+              setCollapsed((v) => ({ ...v, [key]: !v[key] })),
+            )}
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => (compact ? setSelected(n.id) : openNode(p, n.id))}
+          >
+            <Text
+              style={{
+                ...text,
+                opacity: ["done", "dropped"].includes(n.status) ? 0.45 : 1,
+              }}
+            >
+              {n.title} · {n.status} · {counts(p, n.id)}
+            </Text>
+          </Pressable>
         </View>
-        {!collapsed[key] && (
-          <>
-            {attached.map(agentRow)}
-            {kids.map((k) => renderNode(p, k, depth + 1))}
-          </>
+        {!compact && attached(p, n.id).map(agentRow)}
+        {!closed &&
+          children.map((k) =>
+            renderNode(p, k, depth + 1, visible, hidden, compact),
+          )}
+        {!compact && (hidden.get(n.id) ?? 0) > 0 && (
+          <Text style={muted}>+{hidden.get(n.id)}</Text>
         )}
       </View>
     );
@@ -372,35 +418,154 @@ export function MapScreen(props: PluginScreenProps) {
       )}
       {error !== "" && <Text style={{ color: c.statusDanger }}>{error}</Text>}
       <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
-        {button("All projects", () => setFilter("all"))}
-        {projects.map((p) => (
-          <View key={p.key}>{button(p.title, () => setFilter(p.key))}</View>
-        ))}
+        {button("All projects", () => {
+          setFilter("all");
+          setSelected(null);
+          setEditing(null);
+        })}
         {button("Refresh", () => void result.refetch())}
       </View>
-      {projects
-        .filter((p) => filter === "all" || filter === p.key)
-        .map((p) => (
-          <View key={p.key}>
-            <Text style={{ ...text, fontSize: 17, fontWeight: "600" }}>
-              {p.title}
-            </Text>
-            {button("Add root node", () => edit(p.key))}
-            {p.nodes
-              .filter(
-                (n) => !n.parent || !p.nodes.some((x) => x.id === n.parent),
-              )
-              .map((n) => renderNode(p, n, 0))}
-            <Text style={muted}>Unsorted</Text>
-            {unsortedFor(p).map(agentRow)}
-          </View>
-        ))}
-      {Array.from(new Set(loose.map((a) => a.hostId))).map((host) => (
-        <View key={host}>
-          <Text style={text}>Unsorted ({host})</Text>
-          {loose.filter((a) => a.hostId === host).map(agentRow)}
-        </View>
-      ))}
+      {filter === "all" ? (
+        <>
+          {[...projects]
+            .sort(
+              (a, b) =>
+                priority([
+                  ...signals(a),
+                  ...unsortedFor(a).map((a) => ({
+                    node: "",
+                    waiting:
+                      !!a.requiresAttention && a.attentionReason !== "error",
+                    error:
+                      a.status === "error" || a.attentionReason === "error",
+                    running: a.status === "running",
+                  })),
+                ]) -
+                  priority([
+                    ...signals(b),
+                    ...unsortedFor(b).map((a) => ({
+                      node: "",
+                      waiting:
+                        !!a.requiresAttention && a.attentionReason !== "error",
+                      error:
+                        a.status === "error" || a.attentionReason === "error",
+                      running: a.status === "running",
+                    })),
+                  ]) || a.title.localeCompare(b.title),
+            )
+            .map((p) => {
+              const view = selectActive(p.nodes, signals(p));
+              const roots = orderedNodes(
+                p.nodes.filter(
+                  (n) =>
+                    view.visible.has(n.id) &&
+                    (!n.parent || !view.visible.has(n.parent)),
+                ),
+              );
+              return (
+                <View key={p.key}>
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                    }}
+                  >
+                    <Text style={{ ...text, fontSize: 17, fontWeight: "600" }}>
+                      {p.title}
+                    </Text>
+                    {button(
+                      `ideas ${p.nodes.length - view.active.size}`,
+                      () => {
+                        setFilter(p.key);
+                        setSelected(null);
+                      },
+                    )}
+                  </View>
+                  {roots.map((n) =>
+                    renderNode(p, n, 0, view.visible, view.hidden),
+                  )}
+                  {(view.hidden.get(null) ?? 0) > 0 && (
+                    <Text style={muted}>+{view.hidden.get(null)}</Text>
+                  )}
+                  <Text style={muted}>Unsorted</Text>
+                  {unsortedFor(p).map(agentRow)}
+                </View>
+              );
+            })}
+          {Array.from(new Set(loose.map((a) => a.hostId))).map((host) => (
+            <View key={host}>
+              <Text style={text}>Unsorted ({host})</Text>
+              {loose.filter((a) => a.hostId === host).map(agentRow)}
+            </View>
+          ))}
+        </>
+      ) : (
+        projects
+          .filter((p) => p.key === filter)
+          .map((p) => {
+            const all = new Set(p.nodes.map((n) => n.id));
+            const chosen = p.nodes.find((n) => n.id === selected);
+            return (
+              <View key={p.key} style={{ gap: 8 }}>
+                <Text style={{ ...text, fontSize: 17, fontWeight: "600" }}>
+                  {p.title}
+                </Text>
+                {button("Add root node", () => edit(p.key))}
+                {props.layout.compact ? (
+                  orderedNodes(
+                    p.nodes.filter((n) => !n.parent || !all.has(n.parent)),
+                  ).map((n) => renderNode(p, n, 0, all, new Map(), true))
+                ) : (
+                  <Graph
+                    project={props.host.id + "/" + p.key}
+                    nodes={p.nodes}
+                    selected={selected}
+                    onSelect={setSelected}
+                    colors={c}
+                    counts={Object.fromEntries(
+                      p.nodes.map((n) => [n.id, counts(p, n.id)]),
+                    )}
+                  />
+                )}
+                {chosen && (
+                  <View
+                    style={{
+                      borderWidth: 1,
+                      borderColor: c.border,
+                      padding: 10,
+                      gap: 5,
+                    }}
+                  >
+                    <Text style={text}>
+                      {chosen.title} · {chosen.status} · {counts(p, chosen.id)}
+                    </Text>
+                    <Text style={muted}>{chosen.notes}</Text>
+                    {chosen.links.map((l) => (
+                      <Text key={l.url} style={muted}>
+                        {l.label}: {l.url}
+                      </Text>
+                    ))}
+                    {attached(p, chosen.id).map(agentRow)}
+                    <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
+                      {button("Edit", () => edit(p.key, chosen))}
+                      {button("Add child", () =>
+                        edit(p.key, undefined, chosen.id),
+                      )}
+                      {button("Start agent", () => {
+                        edit(p.key, chosen);
+                        setWorkspaceId("");
+                        setPrompt("");
+                      })}
+                    </View>
+                  </View>
+                )}
+                <Text style={muted}>Unsorted</Text>
+                {unsortedFor(p).map(agentRow)}
+              </View>
+            );
+          })
+      )}
       <Text style={text}>Add project from a local checkout</Text>
       <TextInput
         placeholder="Project title"
