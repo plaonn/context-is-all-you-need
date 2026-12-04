@@ -30,9 +30,11 @@ Let the user decide priorities from one map, without entering any thread.
   product.
 - **R3 Plain files in git.** The map is a directory of text files in a git
   repository the user owns. Syncing between machines is optional and uses git.
-- **R4 Grouped by project, not by machine.** The same project on different
-  hosts is shown merged. Different projects on one host can be shown separately
-  or together (toggle).
+- **R4 Grouped by project, not by machine.** Different projects on one host
+  can be shown separately or together (toggle). Agents attached to a node are
+  shown under that node whichever host they run on. Unattached agents on other
+  hosts are shown per host until Paseo can call a plugin on a chosen host
+  (see section 13).
 - **R5 Operable by LLMs.** Agents in Paseo get tools to read and change the
   map. The file format is documented so any other tool can read and write it.
 - **R6 Low upkeep.** Agents started from a node are linked to it automatically.
@@ -140,13 +142,15 @@ host-local and short-lived; the map stays stable and portable.
   and the newest summary line of its agents. Each agent row shows its summary,
   Paseo status, attention reason and last activity. Selecting an agent opens it.
 - **Project toggle:** per project, or all projects merged into one tree.
-- **Project of an agent:** workspace → project root path → git remote →
-  `project.json` match. Agents that match no project go to a host-level
+- **Project of an agent:** an attached agent uses `ciayn.node.project`. An
+  unattached agent on the selected host: workspace → project root path → git
+  remote → `project.json` match. Agents that match no project go to a host-level
   "Unsorted".
-- **Multiple hosts:** the client reads agents from every connected host and
-  merges by project key. Each host's plugin server reads its own checkout of the
-  map repository; nodes with the same id are one node, and the newer `updated`
-  wins in the view.
+- **Multiple hosts:** the map is read from the selected host's checkout of the
+  map repository (git sync keeps checkouts alike). Agents come from every
+  connected host. Attached agents on other hosts join their node. Unattached
+  agents on other hosts go to "Unsorted (<host>)", because plugin RPCs reach
+  only the selected host in Paseo 0.18.2.
 
 ## 8. LLM interface
 
@@ -208,10 +212,16 @@ From a read-only spike on Paseo 0.18.2:
   both fields.
 - Paseo project snapshots expose `rootPath` but not the git remote; the plugin
   server reads the remote.
+- Plugin RPCs (`useRpc`) reach only the host selected for the plugin screen.
+  `getPaseoClient(serverId)` reaches other hosts for regular Paseo calls, but
+  not plugin RPCs or files.
 - The plugin SDK has metadata writes but no label writes, so all plugin data
   on agents uses metadata.
 
 ## 13. Open questions
+
+- Full R4 for unattached agents on other hosts needs a host-targeted plugin RPC
+  in Paseo, or another way to learn a remote project's git remote.
 
 - Whether tool injection behaves the same for every agent provider.
 - How to show nodes whose agents run on a host that is offline.
