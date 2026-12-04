@@ -30,8 +30,8 @@ Let the user decide priorities from one map, without entering any thread.
   product.
 - **R3 Plain files in git.** The map is a directory of text files in a git
   repository the user owns. Syncing between machines is optional and uses git.
-- **R4 Grouped by project, not by machine.** Different projects on one host
-  can be shown separately or together (toggle). Agents attached to a node are
+- **R4 Grouped by project, not by machine.** Projects can be seen together
+  (multi-project view) or one at a time (single-project view). Agents attached to a node are
   shown under that node whichever host they run on. Unattached agents on other
   hosts are shown per host until Paseo can call a plugin on a chosen host
   (see section 13).
@@ -135,13 +135,41 @@ host-local and short-lived; the map stays stable and portable.
 
 ## 7. Views
 
-- **Map screen** (`addScreen`, opened from a sidebar item). One tree per
-  project: nodes are collapsible, attached agents are listed under their node,
-  and each project has an "Unsorted" bucket.
-- Each node shows status, rolled-up counts (waiting for user, running, error)
-  and the newest summary line of its agents. Each agent row shows its summary,
-  Paseo status, attention reason and last activity. Selecting an agent opens it.
-- **Project toggle:** per project, or all projects merged into one tree.
+Two views. The multi-project view is the default, because AI-assisted work
+usually runs several projects at once.
+
+### Multi-project view (decide what to do next)
+
+- Shows only the active part of every project: nodes with an attached,
+  non-archived agent, plus their neighborhood. Agents whose last activity is
+  older than a threshold (default 3 days) are dimmed.
+- Neighborhood: the full ancestor path to the root (why the work exists) and
+  the direct children. Siblings outside the path collapse into a count ("+4").
+- Laid out as a tree, not free-form: project, then the path, then the node and
+  its agents.
+- Projects are ordered by need: waiting for the user, then error, then running,
+  then the rest.
+- Each project row ends with the count of nodes that have no active agent
+  ("ideas 12"). Selecting it opens the single-project view.
+- Unattached agents are listed under the project's "Unsorted" bucket.
+
+### Single-project view (grow and see the structure)
+
+- A force-directed graph of one project's nodes, which the user can drag and
+  pan, similar to a note-linking graph.
+- Positions are not stored in the map repository. Within one app session the
+  layout restarts from the previous positions so it does not jump on refresh.
+- Each node shows its status and rolled-up counts (waiting for user, running,
+  error). Selecting a node shows its agents with summary lines, and lets the
+  user edit the node, add a child or start an agent.
+- Done and dropped branches are dimmed or folded.
+- On compact layouts (phones) the view falls back to a collapsible list.
+
+### Shared rules
+
+- Selecting a node in the multi-project view opens the single-project view
+  centered on it. Selecting an agent opens the agent.
+- Agent rows show the summary, Paseo status, attention reason and last activity.
 - **Project of an agent:** an attached agent uses `ciayn.node.project`. An
   unattached agent on the selected host: workspace → project root path → git
   remote → `project.json` match. Agents that match no project go to a host-level
@@ -185,7 +213,7 @@ checkout. Sync is manual in the MVP.
 
 In:
 
-- Map screen with tree, Unsorted bucket, rollups and the project toggle.
+- Multi-project view and single-project graph view (section 7).
 - Create and edit nodes in the UI.
 - Start an agent from a node with automatic attachment.
 - `ciayn_report` with the tail fallback; the read and write tools in section 8.
@@ -195,7 +223,7 @@ Out (later):
 
 - Automatic pull and push.
 - A dedicated conflict-resolution interface.
-- A free-form mind-map canvas (the tree comes first).
+- Stored node positions or manual layout.
 - Integrations that read external tools beyond plain links.
 - More than one map repository per host.
 
@@ -219,6 +247,9 @@ From a read-only spike on Paseo 0.18.2:
   on agents uses metadata.
 
 ## 13. Open questions
+
+- The plugin UI kit has no SVG. Graph edges, pan and zoom must be drawn with
+  React Native primitives; a spike confirms this before the full view.
 
 - Full R4 for unattached agents on other hosts needs a host-targeted plugin RPC
   in Paseo, or another way to learn a remote project's git remote.
