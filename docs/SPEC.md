@@ -1,0 +1,219 @@
+# Specification (draft)
+
+Status: design draft. Nothing here is implemented yet unless marked.
+
+## 1. Problem
+
+A developer who runs several AI coding agents in parallel becomes the only
+place where the threads connect. Each thread holds its own state, so deciding
+what to do next means opening threads one by one and reloading their context.
+The cost grows with the number of threads.
+
+Existing tools cover parts of this. Parallel-agent managers list sessions and
+their state, and branching-chat canvases draw conversations as a tree. Neither
+links an idea hierarchy to the live agent threads that implement it. A 2026
+study of parallel AI coding (ParallelPilot, arXiv 2609.33113) found that a live
+dashboard and a dependency-aware plan view reduced tracking effort and context
+switching.
+
+## 2. Goal
+
+Let the user decide priorities from one map, without entering any thread.
+
+## 3. Requirements
+
+- **R1 Macro view.** Every node shows, without opening a thread: why it exists
+  (its place in the tree), its state, and what it needs from the user. Child
+  state rolls up to parents ("2 threads wait for you").
+- **R2 The map is the source of truth.** A node can carry any number of links
+  (URLs) to external tools. No feature requires a specific task, issue or note
+  product.
+- **R3 Plain files in git.** The map is a directory of text files in a git
+  repository the user owns. Syncing between machines is optional and uses git.
+- **R4 Grouped by project, not by machine.** The same project on different
+  hosts is shown merged. Different projects on one host can be shown separately
+  or together (toggle).
+- **R5 Operable by LLMs.** Agents in Paseo get tools to read and change the
+  map. The file format is documented so any other tool can read and write it.
+- **R6 Low upkeep.** Agents started from a node are linked to it automatically.
+  Unlinked agents appear in an "Unsorted" bucket. Agents may propose where a
+  thread belongs; the user decides.
+- **R7 Public-safe.** This repository holds no user data (see `AGENTS.md`).
+
+## 4. Concepts
+
+| Term | Meaning |
+| --- | --- |
+| Map repository | A git repository that holds one user's map. Configured per host. |
+| Project | A group of nodes that belongs to one code project. |
+| Node | An idea, outcome or task. Nodes form a tree inside a project. |
+| Link | A labeled URL on a node (issue tracker, task app, document, PR). |
+| Attachment | The relation "this agent works on this node". Stored on the agent. |
+| Summary | One line that says what a thread needs from the user. Stored on the agent. |
+
+## 5. Map repository format (v1)
+
+```text
+<map-repo>/
+  ciayn.json                       # {"format": 1}
+  projects/
+    <project-key>/
+      project.json
+      nodes/
+        <node-id>.md
+```
+
+### project.json
+
+```json
+{
+  "key": "github.com-acme-app",
+  "title": "acme/app",
+  "match": {
+    "remotes": ["github.com/acme/app"],
+    "paths": []
+  }
+}
+```
+
+- `key` is a directory-safe slug. The default is derived from the normalized
+  git remote (`host/owner/repo`).
+- `match.remotes` holds normalized remotes; `match.paths` holds absolute paths
+  for projects without a remote. Paths are machine-specific, so prefer remotes.
+
+### Node file
+
+Markdown with YAML front matter. One file per node keeps git merges simple:
+two machines conflict only when they edit the same node.
+
+```markdown
+---
+id: 01JF3Z8Q4M7V2K9N5T6W8X1Y2C
+title: Retry failed uploads
+parent: 01JF3Z7A1B2C3D4E5F6G7H8J9K
+status: active
+links:
+  - label: issue
+    url: https://tracker.example.com/issues/42
+created: 2026-12-04T10:00:00Z
+updated: 2026-12-04T11:30:00Z
+---
+
+Free-form notes for humans and agents.
+```
+
+- `id`: ULID, so ids sort by time and do not collide across machines.
+- `parent`: a node id in the same project, or `null` for a root node.
+- `status`: `idea` | `active` | `blocked` | `done` | `dropped`.
+- Unknown front-matter keys are preserved on write.
+
+## 6. Agent attachment and summary
+
+Stored as Paseo agent metadata, not in the map repository. Agent ids are
+host-local and short-lived; the map stays stable and portable.
+
+```json
+{
+  "ciayn.node": { "project": "github.com-acme-app", "node": "01JF3Z8Q..." },
+  "ciayn.summary": {
+    "state": "needs-decision",
+    "line": "Choose between retry with backoff or a dead-letter queue",
+    "at": "2026-12-04T11:31:00Z",
+    "source": "self"
+  }
+}
+```
+
+- `state`: `needs-decision` | `needs-review` | `in-progress` | `done` | `idle`.
+- `source: "self"`: the agent reported it with the `ciayn_report` tool.
+- `source: "tail"`: fallback. After a turn without a self report, the plugin
+  takes the end of the last assistant message (`agent.turn.after` plus a
+  timeline read) and sets `state` from Paseo's attention data.
+- No extra model calls in v1.
+
+## 7. Views
+
+- **Map screen** (`addScreen`, opened from a sidebar item). One tree per
+  project: nodes are collapsible, attached agents are listed under their node,
+  and each project has an "Unsorted" bucket.
+- Each node shows status, rolled-up counts (waiting for user, running, error)
+  and the newest summary line of its agents. Each agent row shows its summary,
+  Paseo status, attention reason and last activity. Selecting an agent opens it.
+- **Project toggle:** per project, or all projects merged into one tree.
+- **Project of an agent:** workspace → project root path → git remote →
+  `project.json` match. Agents that match no project go to a host-level
+  "Unsorted".
+- **Multiple hosts:** the client reads agents from every connected host and
+  merges by project key. Each host's plugin server reads its own checkout of the
+  map repository; nodes with the same id are one node, and the newer `updated`
+  wins in the view.
+
+## 8. LLM interface
+
+Agent tools, injected through `agent.open.before`. Every write goes through the
+plugin server, which edits the files and commits locally.
+
+| Tool | Effect |
+| --- | --- |
+| `ciayn_list` | List projects and the node tree of one project |
+| `ciayn_get` | Read one node with its links and notes |
+| `ciayn_add` | Create a node under a parent |
+| `ciayn_update` | Change title, status, links or notes of a node |
+| `ciayn_attach` | Attach the calling agent to a node, only when the user asked for it |
+| `ciayn_propose` | Suggest a node for the calling agent; shown in the UI for the user to accept |
+| `ciayn_report` | Set the calling agent's summary (`state`, `line`) |
+
+Outside Paseo, tools read and write the files directly using section 5.
+
+## 9. Git behavior
+
+- Each change is a local commit with a short generated message.
+- Pull and push are off by default. The user can enable them per host
+  (manual command, or an interval).
+- On a merge conflict, the plugin keeps both versions, marks the node in the
+  UI and asks the user to resolve it.
+
+## 10. Configuration
+
+A host-scoped settings document holds the path of the local map repository
+checkout and the sync options.
+
+## 11. MVP scope
+
+In:
+
+- Map screen with tree, Unsorted bucket, rollups and the project toggle.
+- Create and edit nodes in the UI.
+- Start an agent from a node with automatic attachment.
+- `ciayn_report` with the tail fallback; the read and write tools in section 8.
+- Local commits.
+
+Out (later):
+
+- Automatic pull and push.
+- A free-form mind-map canvas (the tree comes first).
+- Integrations that read external tools beyond plain links.
+- More than one map repository per host.
+
+## 12. Feasibility notes
+
+From a read-only spike on Paseo 0.18.2:
+
+- `useAgents` returns agents from every connected host, with `status`,
+  `requiresAttention`, `attentionReason` (`finished` | `error` | `permission`),
+  `lastActivityAt`, `labels` and `metadata`.
+- An agent that ended its turn with a question and one that finished look the
+  same (`finished`). The summary in section 6 exists to tell them apart.
+- `status: "error"` can appear without `requiresAttention`; the view must use
+  both fields.
+- Paseo project snapshots expose `rootPath` but not the git remote; the plugin
+  server reads the remote.
+- The plugin SDK has metadata writes but no label writes, so all plugin data
+  on agents uses metadata.
+
+## 13. Open questions
+
+- Whether tool injection behaves the same for every agent provider.
+- How to show nodes whose agents run on a host that is offline.
+- Whether attachment history (which agents worked on a node) should be kept in
+  the map repository.
