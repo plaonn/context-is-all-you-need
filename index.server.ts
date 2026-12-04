@@ -1,0 +1,243 @@
+import {
+  defineAgentTool,
+  type PluginServerContext,
+} from "@getpaseo/plugin/server";
+import { z } from "zod";
+import {
+  settings,
+  mapRpc,
+  matchRpc,
+  saveRpc,
+  projectRpc,
+  acceptRpc,
+  link,
+  status,
+} from "./shared/contracts";
+import { MapStore } from "./server/map";
+import { tailSummary } from "./server/summary";
+export default function contribute(server: PluginServerContext) {
+  const config = server.registerSettings(settings);
+  const starts = new Map<string, number>();
+  let writeQueue: Promise<unknown> = Promise.resolve();
+  function serialize<T>(operation: () => Promise<T>): Promise<T> {
+    const next = writeQueue.then(operation, operation);
+    writeQueue = next.catch(() => {});
+    return next;
+  }
+  async function store() {
+    const state = await config.read();
+    if (state.status !== "ready") throw Error(state.error);
+    if (!state.values.path)
+      throw Error("Set the map repository path in plugin settings");
+    return new MapStore(state.values.path);
+  }
+  const find = async (project: string, node: string) => {
+    const p = (await (await store()).list()).find((p) => p.key === project);
+    const n = p?.nodes.find((n) => n.id === node);
+    if (!n) throw Error("Node not found");
+    return n;
+  };
+  server.handle(mapRpc, async () => ({
+    projects: await (await store()).list(),
+  }));
+  server.handle(matchRpc, async ({ paths }) => (await store()).match(paths));
+  server.handle(saveRpc, async (input) =>
+    serialize(async () => (await store()).save(input)),
+  );
+  server.handle(projectRpc, async ({ title, path }) =>
+    serialize(async () => (await store()).addProject(title, path)),
+  );
+  server.handle(acceptRpc, async ({ agentId, project, node }, { paseo }) => {
+    await find(project, node);
+    await paseo.agents
+      .ref(agentId)
+      .setMetadata({ "ciayn.node": { project, node }, "ciayn.proposal": null });
+    return { ok: true };
+  });
+  const target = z.object({ project: z.string(), node: z.string() });
+  const update = z.object({
+    project: z.string(),
+    node: z.string(),
+    title: z.string().min(1).optional(),
+    status: status.optional(),
+    links: z.array(link).optional(),
+    notes: z.string().optional(),
+  });
+  const tools = [
+    defineAgentTool({
+      name: "ciayn_list",
+      description: "List map projects and their nodes.",
+      input: z.object({ project: z.string().optional() }),
+      async execute({ project }) {
+        const all = await (await store()).list();
+        return {
+          structuredContent: project
+            ? all.filter((p) => p.key === project)
+            : all,
+        };
+      },
+    }),
+    defineAgentTool({
+      name: "ciayn_get",
+      description: "Read a node, including notes and links.",
+      input: target,
+      async execute({ project, node }) {
+        return { structuredContent: await find(project, node) };
+      },
+    }),
+    defineAgentTool({
+      name: "ciayn_add",
+      description: "Create a map node under a parent, or at root.",
+      input: z.object({
+        project: z.string(),
+        parent: z.string().nullable(),
+        title: z.string().min(1),
+        status: status.default("idea"),
+        links: z.array(link).default([]),
+        notes: z.string().default(""),
+      }),
+      async execute(input) {
+        return {
+          structuredContent: await serialize(async () =>
+            (await store()).save(input),
+          ),
+        };
+      },
+    }),
+    defineAgentTool({
+      name: "ciayn_update",
+      description: "Update a node title, status, links or notes.",
+      input: update,
+      async execute({ project, node, ...changes }) {
+        return {
+          structuredContent: await serialize(async () => {
+            const old = await find(project, node);
+            return (await store()).save({
+              ...old,
+              ...changes,
+              project,
+              id: node,
+            });
+          }),
+        };
+      },
+    }),
+    defineAgentTool({
+      name: "ciayn_attach",
+      description:
+        "Attach this agent to a node only when the user explicitly requests attachment.",
+      input: target,
+      async execute(input, { agent, paseo }) {
+        await find(input.project, input.node);
+        await paseo.agents.ref(agent.id).setMetadata({ "ciayn.node": input });
+        return { text: "Attached." };
+      },
+    }),
+    defineAgentTool({
+      name: "ciayn_propose",
+      description: "Suggest a node for this agent; the user must accept it.",
+      input: target,
+      async execute(input, { agent, paseo }) {
+        await find(input.project, input.node);
+        await paseo.agents
+          .ref(agent.id)
+          .setMetadata({ "ciayn.proposal": input });
+        return { text: "Proposal saved for user review." };
+      },
+    }),
+    defineAgentTool({
+      name: "ciayn_report",
+      description:
+        "Report the current thread state and one-line user-facing summary.",
+      input: z.object({
+        state: z.enum([
+          "needs-decision",
+          "needs-review",
+          "in-progress",
+          "done",
+          "idle",
+        ]),
+        line: z.string().min(1).max(240),
+      }),
+      async execute(input, { agent, paseo }) {
+        await paseo.agents
+          .ref(agent.id)
+          .setMetadata({
+            "ciayn.summary": {
+              ...input,
+              source: "self",
+              at: new Date().toISOString(),
+            },
+          });
+        return { text: "Summary saved." };
+      },
+    }),
+  ];
+  server.addHook("agent.open.before", async ({ request }) =>
+    request.background
+      ? undefined
+      : {
+          ...request,
+          tools: [...request.tools, ...tools],
+          appendSystemPrompt: [
+            ...(request.appendSystemPrompt ?? []),
+            "Use ciayn_report to summarize what the user needs to know at the end of a turn. Use ciayn_attach only when the user asks to attach this agent; otherwise use ciayn_propose.",
+          ],
+        },
+  );
+  server.addHook("agent.turn.before", async ({ agent, turnId }) => {
+    if (turnId) starts.set(`${agent.id}:${turnId}`, Date.now());
+  });
+  server.addHook(
+    "agent.turn.after",
+    async ({ agent, turnId, outcome }, { paseo }) => {
+      const key = `${agent.id}:${turnId}`;
+      const start = starts.get(key);
+      starts.delete(key);
+      if (
+        agent.background ||
+        !turnId ||
+        start === undefined ||
+        outcome.kind !== "completed"
+      )
+        return;
+      try {
+        const handle = paseo.agents.ref(agent.id);
+        const page = await handle.timeline.refetch({
+          direction: "tail",
+          limit: 1,
+          wholeTurns: true,
+        });
+        const current = (await handle.refresh())?.agent;
+        if (!current) return;
+        const self = current.metadata?.["ciayn.summary"];
+        if (
+          self &&
+          typeof self === "object" &&
+          !Array.isArray(self) &&
+          self.source === "self" &&
+          typeof self.at === "string" &&
+          start !== undefined &&
+          Date.parse(self.at) >= start
+        )
+          return;
+        const attention = current.requiresAttention
+          ? (current.attentionReason ?? null)
+          : null;
+        const summary = tailSummary(
+          page.entries,
+          turnId,
+          current.status,
+          attention,
+        );
+        if (summary) await handle.setMetadata({ "ciayn.summary": summary });
+      } catch (error) {
+        console.warn(
+          "ciayn: summary unavailable",
+          error instanceof Error ? error.message : String(error),
+        );
+      }
+    },
+  );
+  return () => {};
+}

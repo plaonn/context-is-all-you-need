@@ -1,6 +1,6 @@
 # Specification (draft)
 
-Status: design draft. Nothing here is implemented yet unless marked.
+Status: MVP implementation. The scope and limits below describe the plugin.
 
 ## 1. Problem
 
@@ -172,15 +172,14 @@ Outside Paseo, tools read and write the files directly using section 5.
 ## 9. Git behavior
 
 - Each change is a local commit with a short generated message.
-- Pull and push are off by default. The user can enable them per host
-  (manual command, or an interval).
-- On a merge conflict, the plugin keeps both versions, marks the node in the
-  UI and asks the user to resolve it.
+- The plugin does not pull or push. The user may sync the map repository manually.
+- When a node has uncommitted changes or a conflict, the plugin refuses to
+  overwrite it. Resolve the conflict with git before editing that node.
 
 ## 10. Configuration
 
 A host-scoped settings document holds the path of the local map repository
-checkout and the sync options.
+checkout. Sync is manual in the MVP.
 
 ## 11. MVP scope
 
@@ -195,6 +194,7 @@ In:
 Out (later):
 
 - Automatic pull and push.
+- A dedicated conflict-resolution interface.
 - A free-form mind-map canvas (the tree comes first).
 - Integrations that read external tools beyond plain links.
 - More than one map repository per host.
