@@ -37,21 +37,28 @@ Let the user decide priorities from one map, without entering any thread.
   (see section 13).
 - **R5 Operable by LLMs.** Agents in Paseo get tools to read and change the
   map. The file format is documented so any other tool can read and write it.
-- **R6 Low upkeep.** Agents started from a node are linked to it automatically.
-  Unlinked agents appear in an "Unsorted" bucket. Agents may propose where a
-  thread belongs; the user decides.
+- **R6 Low upkeep.** Projects, workspaces and agents appear without any setup,
+  because the plugin reads them from Paseo. The user only adds idea nodes and
+  links a workspace to a node; a workspace created from a node is linked to it
+  automatically. Agents may propose ideas and links; the user decides.
 - **R7 Public-safe.** This repository holds no user data (see `AGENTS.md`).
 
 ## 4. Concepts
 
+Paseo already holds a tree: project → workspace → agent → child agent. The
+plugin shows that tree as it is and lets the user put idea nodes above the
+workspaces.
+
 | Term | Meaning |
 | --- | --- |
-| Map repository | A git repository that holds one user's map. Configured per host. |
-| Project | A group of nodes that belongs to one code project. |
-| Node | An idea, outcome or task. Nodes form a tree inside a project. |
-| Link | A labeled URL on a node (issue tracker, task app, document, PR). |
-| Attachment | The relation "this agent works on this node". Stored on the agent. |
-| Summary | One line that says what a thread needs from the user. Stored on the agent. |
+| Project | A Paseo project. Recognized automatically; no registration. Across hosts, projects with the same normalized git remote are the same project. |
+| Workspace | A Paseo workspace, usually one unit of work. The unit that links to an idea. |
+| Agent | A Paseo agent in a workspace. Child agents stay under their parent. |
+| Idea node | An idea, outcome or task the user (or an agent) writes down. Idea nodes form a tree inside a project and can sit above workspaces. Stored in the map repository. |
+| Map repository | A git repository that holds one user's idea nodes. Configured per host. |
+| Link | A labeled URL on an idea node (issue tracker, task app, document, PR). |
+| Workspace link | The relation "this workspace works on this idea node". Stored on the workspace. |
+| Summary | One line that says what an agent needs from the user. Stored on the agent. |
 
 ## 5. Map repository format (v1)
 
@@ -78,6 +85,8 @@ Let the user decide priorities from one map, without entering any thread.
 }
 ```
 
+- The plugin writes `project.json` when the first idea node of a project is
+  created. A project without idea nodes needs no file.
 - `key` is a directory-safe slug. The default is derived from the normalized
   git remote (`host/owner/repo`).
 - `match.remotes` holds normalized remotes; `match.paths` holds absolute paths
@@ -109,14 +118,25 @@ Free-form notes for humans and agents.
 - `status`: `idea` | `active` | `blocked` | `done` | `dropped`.
 - Unknown front-matter keys are preserved on write.
 
-## 6. Agent attachment and summary
+## 6. Workspace link and agent summary
 
-Stored as Paseo agent metadata, not in the map repository. Agent ids are
-host-local and short-lived; the map stays stable and portable.
+Stored as Paseo metadata, not in the map repository. Workspace and agent ids
+are host-local and short-lived; the map stays stable and portable.
+
+Workspace metadata:
+
+```json
+{ "ciayn.node": { "project": "github.com-acme-app", "node": "01JF3Z8Q..." } }
+```
+
+- Every agent in the workspace, and every child agent, belongs to that node.
+- An agent may carry its own `ciayn.node` to override its workspace's link, for
+  the rare workspace that serves two ideas.
+
+Agent metadata:
 
 ```json
 {
-  "ciayn.node": { "project": "github.com-acme-app", "node": "01JF3Z8Q..." },
   "ciayn.summary": {
     "state": "needs-decision",
     "line": "Choose between retry with backoff or a dead-letter queue",
@@ -140,45 +160,49 @@ usually runs several projects at once.
 
 ### Multi-project view (decide what to do next)
 
-- Shows only the active part of every project: nodes with an attached,
-  non-archived agent, plus their neighborhood. Agents whose last activity is
-  older than a threshold (default 3 days) are dimmed.
-- Neighborhood: the full ancestor path to the root (why the work exists) and
-  the direct children. Siblings outside the path collapse into a count ("+4").
-- Laid out as a tree, not free-form: project, then the path, then the node and
-  its agents.
+- Shows every Paseo project, but only its live part: workspaces with a
+  non-archived agent, and the idea path above each of them (the full ancestor
+  path to the root). Agents whose last activity is older than a threshold
+  (default 3 days) are dimmed.
+- Laid out as a tree, not free-form: project → idea path → workspace → agents.
+- A workspace that is linked to no idea hangs directly from its project with a
+  dashed line.
+- Idea siblings outside the live paths collapse into a count ("+4").
 - Projects are ordered by need: waiting for the user, then error, then running,
   then the rest.
-- Each project row ends with the count of nodes that have no active agent
-  ("ideas 12"). Selecting it opens the single-project view.
-- Unattached agents are listed under the project's "Unsorted" bucket.
+- Each project row ends with the count of idea nodes that have no live
+  workspace ("ideas 12"). Selecting it opens the single-project view.
 
-### Single-project view (grow and see the structure)
+### Single-project view (grow ideas and start work)
 
-- A force-directed graph of one project's nodes, which the user can drag and
-  pan, similar to a note-linking graph.
+- A force-directed graph of one project: idea nodes, linked workspaces and their
+  agents. The user can drag nodes and pan and zoom.
+- Workspaces linked to no idea are drawn with dashed edges to the project and
+  pushed to the outside of the graph, so the idea structure stays in front.
 - Positions are not stored in the map repository. Within one app session the
   layout restarts from the previous positions so it does not jump on refresh.
-- Each node shows its status and rolled-up counts (waiting for user, running,
-  error). Selecting a node shows its agents with summary lines, and lets the
-  user edit the node, add a child or start an agent.
-- Done and dropped branches are dimmed or folded.
+- Selecting an idea node shows its workspaces, agents and summary lines, and
+  offers: edit, add child idea, branch (copy as a sibling idea to explore an
+  alternative), and **New workspace**. New workspace creates a Paseo workspace
+  in this project with `ciayn.node` set, so it is linked from the start.
+- Selecting an unlinked workspace offers **Link to idea**.
+- Done and dropped ideas are dimmed or folded.
 - On compact layouts (phones) the view falls back to a collapsible list.
 
 ### Shared rules
 
-- Selecting a node in the multi-project view opens the single-project view
-  centered on it. Selecting an agent opens the agent.
+- Selecting an idea or workspace in the multi-project view opens the
+  single-project view centered on it. Selecting an agent opens the agent.
 - Agent rows show the summary, Paseo status, attention reason and last activity.
-- **Project of an agent:** an attached agent uses `ciayn.node.project`. An
-  unattached agent on the selected host: workspace → project root path → git
-  remote → `project.json` match. Agents that match no project go to a host-level
-  "Unsorted".
-- **Multiple hosts:** the map is read from the selected host's checkout of the
-  map repository (git sync keeps checkouts alike). Agents come from every
-  connected host. Attached agents on other hosts join their node. Unattached
-  agents on other hosts go to "Unsorted (<host>)", because plugin RPCs reach
-  only the selected host in Paseo 0.18.2.
+- **Project identity:** the plugin reads Paseo projects and the git remote of
+  each project root. Projects with the same normalized remote merge across
+  hosts; a project without a remote is its own project on its host.
+- **Multiple hosts:** idea nodes are read from the selected host's checkout of
+  the map repository (git sync keeps checkouts alike). Projects, workspaces and
+  agents come from every connected host. Workspaces and agents linked to a node
+  join it whichever host they run on. Projects on other hosts whose remote
+  cannot be read are shown per host, because plugin RPCs reach only the
+  selected host in Paseo 0.18.2.
 
 ## 8. LLM interface
 
@@ -191,8 +215,8 @@ plugin server, which edits the files and commits locally.
 | `ciayn_get` | Read one node with its links and notes |
 | `ciayn_add` | Create a node under a parent |
 | `ciayn_update` | Change title, status, links or notes of a node |
-| `ciayn_attach` | Attach the calling agent to a node, only when the user asked for it |
-| `ciayn_propose` | Suggest a node for the calling agent; shown in the UI for the user to accept |
+| `ciayn_attach` | Link the calling agent's workspace to a node, only when the user asked for it |
+| `ciayn_propose` | Suggest a node (new or existing) for the calling agent's workspace; shown in the UI for the user to accept |
 | `ciayn_report` | Set the calling agent's summary (`state`, `line`) |
 
 Outside Paseo, tools read and write the files directly using section 5.
@@ -214,8 +238,10 @@ checkout. Sync is manual in the MVP.
 In:
 
 - Multi-project view and single-project graph view (section 7).
-- Create and edit nodes in the UI.
-- Start an agent from a node with automatic attachment.
+- Automatic recognition of Paseo projects, workspaces and agents.
+- Create, edit and branch idea nodes in the UI.
+- New workspace from an idea node with an automatic link; link an existing
+  workspace to an idea.
 - `ciayn_report` with the tail fallback; the read and write tools in section 8.
 - Local commits.
 
@@ -240,6 +266,8 @@ From a read-only spike on Paseo 0.18.2:
   both fields.
 - Paseo project snapshots expose `rootPath` but not the git remote; the plugin
   server reads the remote.
+- Plugins can create a workspace from a project (`projects.ref().createWorkspace`)
+  and write workspace metadata (`setMetadata`, needs a host with `entityMetadata`).
 - Plugin RPCs (`useRpc`) reach only the host selected for the plugin screen.
   `getPaseoClient(serverId)` reaches other hosts for regular Paseo calls, but
   not plugin RPCs or files.
