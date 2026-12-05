@@ -1,5 +1,6 @@
 import {
   defineAgentTool,
+  type PluginHookContext,
   type PluginServerContext,
 } from "@getpaseo/plugin/server";
 import { z } from "zod";
@@ -198,8 +199,30 @@ export default function contribute(server: PluginServerContext) {
       },
     }),
   ];
-  server.addHook("agent.open.before", async ({ request }) =>
-    request.background
+  // Background agents and agents in background workspaces are automation.
+  // They get no map tools: nobody answers a tool prompt there. If the
+  // workspace cannot be read, leave the tools out.
+  async function automation(
+    request: { background: boolean; workspaceId?: string | null },
+    paseo: PluginHookContext["paseo"] | undefined,
+  ) {
+    if (request.background) return true;
+    if (!request.workspaceId) return false;
+    try {
+      const workspace = await paseo!.workspaces
+        .ref(request.workspaceId)
+        .refresh();
+      return !workspace || workspace.background === true;
+    } catch (error) {
+      console.warn(
+        "ciayn: workspace unavailable",
+        error instanceof Error ? error.message : String(error),
+      );
+      return true;
+    }
+  }
+  server.addHook("agent.open.before", async ({ request }, context) =>
+    (await automation(request, context?.paseo))
       ? undefined
       : {
           ...request,

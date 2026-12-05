@@ -246,7 +246,7 @@ Each row shows one badge, the most urgent that applies:
 | Error | agent `status` is `error` |
 | Approval needed | `attentionReason` is `permission` |
 | Decision needed | summary `state` is `needs-decision` |
-| Review needed | summary `state` is `needs-review`, or the turn ended (`finished`) without a self report. In a background workspace only a self report counts, because automation ends turns without waiting for the user. |
+| Review needed | summary `state` is `needs-review`, or the turn ended (`finished`) without a self report. In a background workspace only a self report counts, because automation ends turns without waiting for the user. Agents there have no `ciayn_report`, so a self report can come only from metadata written another way. |
 | Running | `status` is `running` |
 | Done | summary `state` is `done` |
 | Idle | none of the above |
@@ -291,6 +291,10 @@ Each row shows one badge, the most urgent that applies:
 
 Agent tools, injected through `agent.open.before`. Every write goes through the
 plugin server, which edits the files and commits locally.
+
+Background agents and agents in a background workspace are automation and get
+no tools or instructions: nobody answers a tool prompt there. If the workspace
+cannot be read, the tools are left out.
 
 | Tool | Effect |
 | --- | --- |

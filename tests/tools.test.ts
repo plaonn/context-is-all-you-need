@@ -119,3 +119,55 @@ test("attach and proposal write workspace metadata, never agent metadata", async
     await rm(dir, { recursive: true, force: true });
   }
 });
+test("open hook leaves tools out of background agents and background workspaces", async () => {
+  const hooks = new Map<string, Function>();
+  contribute({
+    registerSettings: () => ({
+      read: async () => ({ status: "ready", values: { path: "" } }),
+    }),
+    handle: () => {},
+    addHook: (name: string, fn: Function) => {
+      hooks.set(name, fn);
+      return () => {};
+    },
+  } as never);
+  const open = hooks.get("agent.open.before")!;
+  const context = (refresh: () => Promise<unknown>) => ({
+    paseo: { workspaces: { ref: () => ({ refresh }) } },
+  });
+  const request = (workspaceId: string | null, background = false) => ({
+    background,
+    workspaceId,
+    tools: [],
+    appendSystemPrompt: [],
+  });
+  assert.equal(await open({ request: request(null, true) }), undefined);
+  assert.equal(
+    await open(
+      { request: request("workspace-1") },
+      context(async () => ({ background: true })),
+    ),
+    undefined,
+  );
+  assert.equal(
+    await open(
+      { request: request("workspace-1") },
+      context(async () => {
+        throw Error("unavailable");
+      }),
+    ),
+    undefined,
+  );
+  assert.equal(
+    await open(
+      { request: request("workspace-1") },
+      context(async () => null),
+    ),
+    undefined,
+  );
+  const regular = await open(
+    { request: request("workspace-1") },
+    context(async () => ({ background: false })),
+  );
+  assert.equal(regular.tools.length, 7);
+});
