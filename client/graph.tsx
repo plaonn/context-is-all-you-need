@@ -9,7 +9,7 @@ import {
 import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import type { TreeNode } from "./view-model";
 type Point = { x: number; y: number; vx: number; vy: number };
-type GraphNode = TreeNode & { status: string };
+type GraphNode = TreeNode & { status: string; detail?: string };
 const sessions = new Map<string, Record<string, Point>>();
 export function Graph({
   project,
@@ -46,8 +46,14 @@ export function Graph({
       nodes.forEach((n, i) => {
         next[n.id] = old[n.id] ??
           sessions.get(project)?.[n.id] ?? {
-            x: 350 + Math.cos(i * 2.4) * Math.sqrt(i) * 35,
-            y: 260 + Math.sin(i * 2.4) * Math.sqrt(i) * 35,
+            x:
+              350 +
+              Math.cos(i * 2.4) *
+                (n.status === "unlinked workspace" ? 400 : Math.sqrt(i) * 35),
+            y:
+              260 +
+              Math.sin(i * 2.4) *
+                (n.status === "unlinked workspace" ? 400 : Math.sqrt(i) * 35),
             vx: 0,
             vy: 0,
           };
@@ -190,7 +196,13 @@ export function Graph({
                   top: b.y,
                   width: Math.hypot(dx, dy),
                   height: 1,
-                  backgroundColor: colors.border,
+                  ...(n.status === "unlinked workspace"
+                    ? {
+                        borderTopWidth: 1,
+                        borderStyle: "dashed" as const,
+                        borderColor: colors.border,
+                      }
+                    : { backgroundColor: colors.border }),
                   transformOrigin: "0 0",
                   transform: [{ rotate: `${Math.atan2(dy, dx)}rad` }],
                 }}
@@ -309,6 +321,15 @@ function GraphItem({
       >
         {node.status} {counts}
       </Text>
+      {node.detail ? (
+        <Text
+          selectable={false}
+          numberOfLines={2}
+          style={{ color: colors.foregroundMuted, fontSize: 10 }}
+        >
+          {node.detail}
+        </Text>
+      ) : null}
     </View>
   );
 }

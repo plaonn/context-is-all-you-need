@@ -106,3 +106,46 @@ test("writes and commits only the target node; refuses dirty updates", async () 
     await rm(dir, { recursive: true, force: true });
   }
 });
+test("first idea creates its project metadata in the same local commit", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "ciayn-first-"));
+  const source = await mkdtemp(path.join(tmpdir(), "ciayn-source-"));
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync("git", ["-C", cwd, ...args], { stdio: "pipe" });
+  try {
+    git(dir, "init");
+    git(dir, "config", "user.name", "Example");
+    git(dir, "config", "user.email", "test@example.com");
+    await writeFile(path.join(dir, "ciayn.json"), '{"format":1}\n');
+    git(dir, "add", ".");
+    git(dir, "commit", "-m", "Initial");
+    git(source, "init");
+    git(source, "remote", "add", "origin", "https://example.com/acme/app.git");
+    const store = new MapStore(dir);
+    const identity = (await store.identities([source]))[source];
+    assert.equal(identity.remote, "example.com/acme/app");
+    assert.deepEqual(await store.list(), []);
+    const node = await store.save({
+      project: identity.key,
+      source: { title: "Example", path: source },
+      title: "First",
+      parent: null,
+      status: "idea",
+      links: [],
+      notes: "",
+    });
+    const projects = await store.list();
+    assert.equal(projects[0].nodes[0].id, node.id);
+    const changed = git(
+      dir,
+      "show",
+      "--format=",
+      "--name-only",
+      "HEAD",
+    ).toString();
+    assert.match(changed, /project\.json/);
+    assert.match(changed, new RegExp(node.id));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+    await rm(source, { recursive: true, force: true });
+  }
+});

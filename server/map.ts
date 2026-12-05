@@ -145,8 +145,35 @@ export class MapStore {
     }
     return result;
   }
+  async identities(paths: string[]) {
+    const projects = await this.list();
+    const result: Record<
+      string,
+      { key: string; remote: string | null; root: string }
+    > = {};
+    for (const source of paths) {
+      let root = source,
+        remote: string | null = null;
+      try {
+        root = await git(source, "rev-parse", "--show-toplevel");
+        remote = normalizeRemote(
+          await git(root, "remote", "get-url", "origin"),
+        );
+      } catch {}
+      const existing = matchProject(projects, root, remote);
+      const key =
+        existing ??
+        (remote ?? root)
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-|-$/g, "");
+      result[source] = { key: safe(key), remote, root };
+    }
+    return result;
+  }
   async save(input: {
     project: string;
+    source?: { title: string; path: string };
     id?: string;
     parent: string | null;
     title: string;
@@ -155,8 +182,28 @@ export class MapStore {
     notes: string;
   }): Promise<Node> {
     const all = await this.list();
-    const p = all.find((p) => p.key === safe(input.project));
-    if (!p) throw Error("Project not found");
+    let p = all.find((p) => p.key === safe(input.project));
+    let projectFile: string | null = null;
+    if (!p) {
+      if (!input.source || input.id || input.parent)
+        throw Error("Project not found");
+      const identity = (await this.identities([input.source.path]))[
+        input.source.path
+      ];
+      if (identity.key !== input.project)
+        throw Error("Project identity changed");
+      p = {
+        key: identity.key,
+        title: input.source.title,
+        match: {
+          remotes: identity.remote ? [identity.remote] : [],
+          paths: identity.remote ? [] : [identity.root],
+        },
+        nodes: [],
+      };
+      projectFile = path.join(this.root, "projects", p.key, "project.json");
+      await this.assertWritable(projectFile);
+    }
     const id = input.id ? safe(input.id) : ulid();
     const old = p.nodes.find((n) => n.id === id);
     if (input.id && !old) throw Error("Node not found");
@@ -191,8 +238,21 @@ export class MapStore {
     });
     await this.assertWritable(filename);
     await mkdir(path.dirname(filename), { recursive: true });
+    if (projectFile)
+      await writeFile(
+        projectFile,
+        JSON.stringify(
+          { key: p.key, title: p.title, match: p.match },
+          null,
+          2,
+        ) + "\n",
+        { flag: "wx" },
+      );
     await writeFile(filename, writeNode(n, extra), "utf8");
-    await git(this.root, "add", "--", path.relative(this.root, filename));
+    const files = [filename, ...(projectFile ? [projectFile] : [])].map(
+      (file) => path.relative(this.root, file),
+    );
+    await git(this.root, "add", "--", ...files);
     await git(
       this.root,
       "commit",
@@ -200,7 +260,7 @@ export class MapStore {
       "-m",
       old ? "Update map node" : "Add map node",
       "--",
-      path.relative(this.root, filename),
+      ...files,
     );
     return n;
   }

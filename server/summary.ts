@@ -1,3 +1,4 @@
+import { cleanTail } from "../shared/summary-text";
 export function tailSummary(
   entries: readonly {
     turnId?: string | null;
@@ -23,7 +24,7 @@ export function tailSummary(
     .map((e) => (e.item as unknown as { text: string }).text.trim())
     .filter(Boolean);
   if (!texts.length) return null;
-  const line = texts[texts.length - 1].replace(/\s+/g, " ").slice(-240);
+  const line = cleanTail(texts[texts.length - 1]);
   const state =
     attention === "permission" ||
     attention === "error" ||

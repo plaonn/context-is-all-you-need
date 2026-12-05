@@ -46,3 +46,76 @@ test("open hook supplies map tools and report writes caller metadata", async () 
   assert.deepEqual(Object.keys(writes[0] as object), ["ciayn.summary"]);
   assert.equal((writes[0] as any)["ciayn.summary"].source, "self");
 });
+test("attach and proposal write workspace metadata, never agent metadata", async () => {
+  const { mkdtemp, writeFile, mkdir, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { default: path } = await import("node:path");
+  const { execFileSync } = await import("node:child_process");
+  const dir = await mkdtemp(path.join(tmpdir(), "ciayn-tools-"));
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-C", dir, ...args], { stdio: "pipe" });
+  try {
+    git("init");
+    git("config", "user.name", "Example");
+    git("config", "user.email", "test@example.com");
+    await writeFile(path.join(dir, "ciayn.json"), '{"format":1}\n');
+    await mkdir(path.join(dir, "projects", "a", "nodes"), { recursive: true });
+    await writeFile(
+      path.join(dir, "projects", "a", "project.json"),
+      JSON.stringify({
+        key: "a",
+        title: "Example",
+        match: { remotes: [], paths: [] },
+      }),
+    );
+    await writeFile(
+      path.join(dir, "projects", "a", "nodes", "node-1.md"),
+      "---\nid: node-1\ntitle: Example\nparent: null\nstatus: idea\nlinks: []\ncreated: 2026-01-01\nupdated: 2026-01-01\n---\n",
+    );
+    git("add", ".");
+    git("commit", "-m", "Initial");
+    const hooks = new Map<string, Function>();
+    const writes: unknown[] = [];
+    contribute({
+      registerSettings: () => ({
+        read: async () => ({ status: "ready", values: { path: dir } }),
+      }),
+      handle: () => {},
+      addHook: (name: string, fn: Function) => {
+        hooks.set(name, fn);
+        return () => {};
+      },
+    } as never);
+    const out = await hooks.get("agent.open.before")!({
+      request: { background: false, tools: [], appendSystemPrompt: [] },
+    });
+    const ctx = {
+      agent: { id: "agent-1", workspaceId: "workspace-1" },
+      paseo: {
+        workspaces: {
+          ref: (id: string) => {
+            assert.equal(id, "workspace-1");
+            return { setMetadata: async (v: unknown) => writes.push(v) };
+          },
+        },
+        agents: {
+          ref: () => {
+            throw Error("agent metadata must not be written");
+          },
+        },
+      },
+    };
+    await out.tools
+      .find((t: { name: string }) => t.name === "ciayn_attach")
+      .execute({ project: "a", node: "node-1" }, ctx);
+    await out.tools
+      .find((t: { name: string }) => t.name === "ciayn_propose")
+      .execute({ project: "a", node: "node-1" }, ctx);
+    assert.deepEqual(writes, [
+      { "ciayn.node": { project: "a", node: "node-1" } },
+      { "ciayn.proposal": { project: "a", node: "node-1" } },
+    ]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

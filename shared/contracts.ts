@@ -34,10 +34,23 @@ export const matchRpc = defineRpc({
   input: z.object({ paths: z.array(z.string()) }),
   output: z.record(z.string(), z.string().nullable()),
 });
+export const identityRpc = defineRpc({
+  name: "project.identities",
+  input: z.object({ paths: z.array(z.string()) }),
+  output: z.record(
+    z.string(),
+    z.object({
+      key: z.string(),
+      remote: z.string().nullable(),
+      root: z.string(),
+    }),
+  ),
+});
 export const saveRpc = defineRpc({
   name: "node.save",
   input: z.object({
     project: z.string(),
+    source: z.object({ title: z.string(), path: z.string() }).optional(),
     id: z.string().optional(),
     parent: z.string().nullable(),
     title: z.string().min(1),
@@ -55,7 +68,7 @@ export const projectRpc = defineRpc({
 export const acceptRpc = defineRpc({
   name: "proposal.accept",
   input: z.object({
-    agentId: z.string(),
+    workspaceId: z.string(),
     project: z.string(),
     node: z.string(),
   }),

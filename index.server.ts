@@ -6,6 +6,7 @@ import { z } from "zod";
 import {
   settings,
   mapRpc,
+  identityRpc,
   matchRpc,
   saveRpc,
   projectRpc,
@@ -40,6 +41,9 @@ export default function contribute(server: PluginServerContext) {
   server.handle(mapRpc, async () => ({
     projects: await (await store()).list(),
   }));
+  server.handle(identityRpc, async ({ paths }) =>
+    (await store()).identities(paths),
+  );
   server.handle(matchRpc, async ({ paths }) => (await store()).match(paths));
   server.handle(saveRpc, async (input) =>
     serialize(async () => (await store()).save(input)),
@@ -47,13 +51,17 @@ export default function contribute(server: PluginServerContext) {
   server.handle(projectRpc, async ({ title, path }) =>
     serialize(async () => (await store()).addProject(title, path)),
   );
-  server.handle(acceptRpc, async ({ agentId, project, node }, { paseo }) => {
-    await find(project, node);
-    await paseo.agents
-      .ref(agentId)
-      .setMetadata({ "ciayn.node": { project, node }, "ciayn.proposal": null });
-    return { ok: true };
-  });
+  server.handle(
+    acceptRpc,
+    async ({ workspaceId, project, node }, { paseo }) => {
+      await find(project, node);
+      await paseo.workspaces.ref(workspaceId).setMetadata({
+        "ciayn.node": { project, node },
+        "ciayn.proposal": null,
+      });
+      return { ok: true };
+    },
+  );
   const target = z.object({ project: z.string(), node: z.string() });
   const update = z.object({
     project: z.string(),
@@ -96,10 +104,16 @@ export default function contribute(server: PluginServerContext) {
         links: z.array(link).default([]),
         notes: z.string().default(""),
       }),
-      async execute(input) {
+      async execute(input, { agent }) {
         return {
           structuredContent: await serialize(async () =>
-            (await store()).save(input),
+            (await store()).save({
+              ...input,
+              source: {
+                title: agent.cwd.split("/").filter(Boolean).at(-1) ?? "Project",
+                path: agent.cwd,
+              },
+            }),
           ),
         };
       },
@@ -125,22 +139,35 @@ export default function contribute(server: PluginServerContext) {
     defineAgentTool({
       name: "ciayn_attach",
       description:
-        "Attach this agent to a node only when the user explicitly requests attachment.",
+        "Link this agent workspace to a node only when the user explicitly requests it.",
       input: target,
       async execute(input, { agent, paseo }) {
         await find(input.project, input.node);
-        await paseo.agents.ref(agent.id).setMetadata({ "ciayn.node": input });
+        if (!agent.workspaceId) throw Error("Agent has no workspace");
+        await paseo.workspaces
+          .ref(agent.workspaceId)
+          .setMetadata({ "ciayn.node": input });
         return { text: "Attached." };
       },
     }),
     defineAgentTool({
       name: "ciayn_propose",
-      description: "Suggest a node for this agent; the user must accept it.",
-      input: target,
+      description:
+        "Suggest a node for this workspace; the user must accept it.",
+      input: z.union([
+        target,
+        z.object({
+          project: z.string(),
+          title: z.string().min(1),
+          parent: z.string().nullable(),
+        }),
+      ]),
       async execute(input, { agent, paseo }) {
-        await find(input.project, input.node);
-        await paseo.agents
-          .ref(agent.id)
+        if ("node" in input) await find(input.project, input.node);
+        else if (input.parent) await find(input.project, input.parent);
+        if (!agent.workspaceId) throw Error("Agent has no workspace");
+        await paseo.workspaces
+          .ref(agent.workspaceId)
           .setMetadata({ "ciayn.proposal": input });
         return { text: "Proposal saved for user review." };
       },
@@ -160,15 +187,13 @@ export default function contribute(server: PluginServerContext) {
         line: z.string().min(1).max(240),
       }),
       async execute(input, { agent, paseo }) {
-        await paseo.agents
-          .ref(agent.id)
-          .setMetadata({
-            "ciayn.summary": {
-              ...input,
-              source: "self",
-              at: new Date().toISOString(),
-            },
-          });
+        await paseo.agents.ref(agent.id).setMetadata({
+          "ciayn.summary": {
+            ...input,
+            source: "self",
+            at: new Date().toISOString(),
+          },
+        });
         return { text: "Summary saved." };
       },
     }),

@@ -1,43 +1,48 @@
+import { summaryLine } from "../shared/summary-text";
 import { Graph } from "./graph";
 import {
-  orderedNodes,
-  priority,
-  selectActive,
-  type Signal,
-} from "./view-model";
+  badge,
+  badgeOrder,
+  urgent,
+  nodeLink,
+  backgroundGroups,
+  projectIdentity,
+  relativeTime,
+  liveIdeaPaths,
+} from "./projection";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import {
   useAgent,
   useAgents,
   useWorkspace,
+  useProject,
+  useProjects,
   useWorkspaces,
   usePaseo,
   useRpc,
   useSettings,
-  getPaseoClient,
   type AgentRef,
   type WorkspaceRef,
+  type ProjectRef,
   type PluginScreenProps,
 } from "@getpaseo/plugin/client";
 import { useQuery } from "@tanstack/react-query";
 import {
   settings,
   mapRpc,
-  matchRpc,
+  identityRpc,
   saveRpc,
-  projectRpc,
   type node,
-  type project,
 } from "../shared/contracts";
 import type { z } from "zod";
 import type {
   PluginAgentSnapshot as Agent,
   PluginWorkspaceSnapshot as Workspace,
+  PluginProjectSnapshot as PaseoProject,
 } from "@getpaseo/plugin";
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
 type Node = z.infer<typeof node>;
-type Project = z.infer<typeof project>;
 function AgentObserver({
   refId,
   report,
@@ -60,6 +65,20 @@ function WorkspaceObserver({
   report: (id: string, value: Workspace | null) => void;
 }) {
   const value = useWorkspace(refId);
+  useEffect(() => {
+    report(refId.key, value);
+    return () => report(refId.key, null);
+  }, [value, refId.key, report]);
+  return null;
+}
+function ProjectObserver({
+  refId,
+  report,
+}: {
+  refId: ProjectRef;
+  report: (id: string, value: PaseoProject | null) => void;
+}) {
+  const value = useProject(refId);
   useEffect(() => {
     report(refId.key, value);
     return () => report(refId.key, null);
@@ -113,38 +132,56 @@ export function MapSettings({ theme }: PluginSurfaceProps) {
     </View>
   );
 }
+type Group = {
+  key: string;
+  title: string;
+  projects: PaseoProject[];
+  nodes: Node[];
+  workspaces: Workspace[];
+  mapKey: string | null;
+};
 export function MapScreen(props: PluginScreenProps) {
-  const c = props.theme.colors;
-  const paseo = usePaseo();
-  const read = useRpc(mapRpc),
-    match = useRpc(matchRpc),
-    save = useRpc(saveRpc),
-    addProject = useRpc(projectRpc);
-  const refs = useAgents({
-    where: (a) => !a.background && a.status !== "closed",
-  });
-  const wsrefs = useWorkspaces();
-  const [agents, setAgents] = useState<Record<string, Agent>>({});
-  const [workspaces, setWorkspaces] = useState<Record<string, Workspace>>({});
-  const reportAgent = useCallback(
+  const c = props.theme.colors,
+    paseo = usePaseo(),
+    read = useRpc(mapRpc),
+    identify = useRpc(identityRpc),
+    save = useRpc(saveRpc);
+  const agentRefs = useAgents({ where: (a) => a.status !== "closed" }),
+    wsRefs = useWorkspaces({ where: (w) => !w.archivingAt }),
+    projectRefs = useProjects();
+  const [agents, setAgents] = useState<Record<string, Agent>>({}),
+    [workspaces, setWorkspaces] = useState<Record<string, Workspace>>({}),
+    [projects, setProjects] = useState<Record<string, PaseoProject>>({});
+  const updateAgent = useCallback(
     (id: string, v: Agent | null) =>
-      setAgents((prev) => {
-        if (prev[id] === v || (!v && !prev[id])) return prev;
-        const next = { ...prev };
-        if (v) next[id] = v;
-        else delete next[id];
-        return next;
+      setAgents((old) => {
+        if (old[id] === v || (!v && !old[id])) return old;
+        const n = { ...old };
+        if (v) n[id] = v;
+        else delete n[id];
+        return n;
       }),
     [],
   );
-  const reportWorkspace = useCallback(
+  const updateWs = useCallback(
     (id: string, v: Workspace | null) =>
-      setWorkspaces((prev) => {
-        if (prev[id] === v || (!v && !prev[id])) return prev;
-        const next = { ...prev };
-        if (v) next[id] = v;
-        else delete next[id];
-        return next;
+      setWorkspaces((old) => {
+        if (old[id] === v || (!v && !old[id])) return old;
+        const n = { ...old };
+        if (v) n[id] = v;
+        else delete n[id];
+        return n;
+      }),
+    [],
+  );
+  const updateProject = useCallback(
+    (id: string, v: PaseoProject | null) =>
+      setProjects((old) => {
+        if (old[id] === v || (!v && !old[id])) return old;
+        const n = { ...old };
+        if (v) n[id] = v;
+        else delete n[id];
+        return n;
       }),
     [],
   );
@@ -156,48 +193,91 @@ export function MapScreen(props: PluginScreenProps) {
     () =>
       Array.from(
         new Set(
-          Object.values(workspaces)
-            .filter((w) => w.hostId === props.host.id)
-            .map((w) => w.projectRootPath),
+          Object.values(projects)
+            .filter((p) => p.hostId === props.host.id)
+            .map((p) => p.rootPath),
         ),
       ).sort(),
-    [workspaces, props.host.id],
+    [projects, props.host.id],
   );
-  const matches = useQuery({
-    queryKey: ["ciayn", "match", props.host.id, paths],
-    queryFn: () => match({ paths }),
+  const identities = useQuery({
+    queryKey: ["ciayn", "identities", props.host.id, paths],
+    queryFn: () => identify({ paths }),
     enabled: result.isSuccess && paths.length > 0,
   });
-  const [filter, setFilter] = useState("all"),
+  const [filter, setFilter] = useState<string | null>(null),
+    [selected, setSelected] = useState<string | null>(null),
     [collapsed, setCollapsed] = useState<Record<string, boolean>>({}),
-    [error, setError] = useState("");
-  const [selected, setSelected] = useState<string | null>(null);
+    [error, setError] = useState(""),
+    [absoluteTime, setAbsoluteTime] = useState(""),
+    [showQuiet, setShowQuiet] = useState(false);
   const [editing, setEditing] = useState<{
     project: string;
     id?: string;
     parent: string | null;
+    source?: { title: string; path: string };
   } | null>(null);
   const [title, setTitle] = useState(""),
     [notes, setNotes] = useState(""),
     [links, setLinks] = useState("[]"),
-    [state, setState] = useState<Node["status"]>("idea");
-  const [projectTitle, setProjectTitle] = useState(""),
-    [projectPath, setProjectPath] = useState("");
-  const [workspaceId, setWorkspaceId] = useState(""),
-    [provider, setProvider] = useState("codex"),
-    [prompt, setPrompt] = useState("");
-  const projects = result.data?.projects ?? [];
-  const agentList = Object.values(agents);
-  const localWorkspaces = Object.values(workspaces).filter(
-    (w) => w.hostId === props.host.id,
-  );
-  function edit(project: string, n?: Node, parent: string | null = null) {
-    setEditing({ project, id: n?.id, parent: n?.parent ?? parent });
+    [status, setStatus] = useState<Node["status"]>("idea");
+  const list = Object.values(agents),
+    allWs = Object.values(workspaces);
+  const groups: Group[] = [];
+  for (const p of Object.values(projects)) {
+    const id = projectIdentity(p, props.host.id, identities.data ?? {});
+    let g = groups.find((x) => x.key === id);
+    if (!g) {
+      g = {
+        key: id,
+        title: p.displayName,
+        projects: [],
+        nodes: [],
+        workspaces: [],
+        mapKey: null,
+      };
+      groups.push(g);
+    }
+    g.projects.push(p);
+    if (p.hostId === props.host.id) {
+      const info = identities.data?.[p.rootPath];
+      if (info) {
+        g.mapKey = info.key;
+        g.nodes =
+          result.data?.projects.find((x) => x.key === info.key)?.nodes ?? [];
+      }
+    }
+  }
+  for (const g of groups)
+    g.workspaces = allWs.filter((w) =>
+      g.projects.some((p) => p.ref.key === w.project.key),
+    );
+  const forWs = (w: Workspace) =>
+    list.filter((a) => a.workspace.key === w.ref.key);
+  const visibleAgents = (g: Group) =>
+    list.filter((a) => g.workspaces.some((w) => w.ref.key === a.workspace.key));
+  const live = (w: Workspace) => forWs(w).length > 0;
+  function edit(
+    g: Group,
+    n?: Node,
+    parent: string | null = null,
+    copy = false,
+  ) {
+    const local = g.projects.find((p) => p.hostId === props.host.id);
+    if (!g.mapKey || !local) {
+      setError("This project has no identity on the selected host");
+      return;
+    }
+    setEditing({
+      project: g.mapKey,
+      id: copy ? undefined : n?.id,
+      parent: copy ? parent : (n?.parent ?? parent),
+      source: { title: local.displayName, path: local.rootPath },
+    });
     setTitle(n?.title ?? "");
     setNotes(n?.notes ?? "");
     setLinks(JSON.stringify(n?.links ?? [], null, 2));
-    setState(n?.status ?? "idea");
-    setError("");
+    setStatus(n?.status ?? "idea");
   }
   async function action(fn: () => Promise<unknown>) {
     try {
@@ -216,387 +296,562 @@ export function MapScreen(props: PluginScreenProps) {
       borderWidth: 1,
       padding: 6,
     };
-  const button = (label: string, onPress: () => void) => (
-    <Pressable
-      accessibilityRole="button"
-      onPress={onPress}
-      style={{ padding: 5 }}
-    >
-      <Text style={{ color: c.foreground }}>{label}</Text>
+  const button = (label: string, fn: () => void) => (
+    <Pressable accessibilityRole="button" onPress={fn} style={{ padding: 5 }}>
+      <Text style={text}>{label}</Text>
     </Pressable>
   );
-  function agentRow(a: Agent) {
+  function agentRow(a: Agent, depth = 0): React.ReactNode {
+    const children = list.filter((x) => x.parentAgent?.key === a.ref.key);
+    const descendants: Agent[] = [];
+    const visited = new Set([a.ref.key]);
+    const collect = (parent: Agent) => {
+      for (const child of list.filter(
+        (x) => x.parentAgent?.key === parent.ref.key,
+      )) {
+        if (visited.has(child.ref.key)) continue;
+        visited.add(child.ref.key);
+        descendants.push(child);
+        collect(child);
+      }
+    };
+    collect(a);
+    const top = urgent(descendants);
+    const key = "agent:" + a.ref.key;
     const summary = object(a.metadata["ciayn.summary"]);
-    const proposal = object(a.metadata["ciayn.proposal"]);
-    const target = projects
-      .find((p) => p.key === proposal.project)
-      ?.nodes.find((n) => n.id === proposal.node);
     return (
       <View
         key={a.ref.key}
         style={{
-          marginLeft: 16,
-          paddingVertical: 4,
+          marginLeft: depth * 16,
           opacity:
-            Date.now() - Date.parse(a.lastActivityAt) > 3 * 86400000 ? 0.45 : 1,
+            a.status === "idle" &&
+            Date.now() - Date.parse(a.lastActivityAt) > 3 * 86400000
+              ? 0.45
+              : 1,
+          padding: 4,
         }}
       >
         <Pressable
           onPress={() =>
             props.navigation?.openAgent({ agentId: a.id, serverId: a.hostId })
           }
+          onLongPress={() =>
+            setAbsoluteTime(new Date(a.lastActivityAt).toLocaleString())
+          }
         >
-          <Text style={text}>
-            {a.title ?? a.id} · {a.status} ·{" "}
-            {a.attentionReason ?? "no attention"}
+          <Text numberOfLines={1} style={text}>
+            {badge(a)} · {a.title ?? "Agent"} · {relativeTime(a.lastActivityAt)}
           </Text>
-          <Text style={muted}>
-            {String(summary.line ?? "No summary")} ·{" "}
-            {new Date(a.lastActivityAt).toLocaleString()}
+          <Text numberOfLines={2} style={muted}>
+            {summaryLine(summary)}
           </Text>
         </Pressable>
-        {target &&
+        {children.length > 0 &&
           button(
-            `Accept proposal: ${target.title}`,
-            () =>
-              void action(() =>
-                getPaseoClient(a.hostId)
-                  .agents.ref(a.id)
-                  .setMetadata({
-                    "ciayn.node": {
-                      project: String(proposal.project),
-                      node: String(proposal.node),
-                    },
-                    "ciayn.proposal": null,
-                  }),
-              ),
+            `${collapsed[key] !== false ? "▸" : "▾"} ${children.length} children · ${top ? badge(top) : "Idle"}`,
+            () => setCollapsed((s) => ({ ...s, [key]: s[key] === false })),
           )}
+        {collapsed[key] === false &&
+          children.map((x) => agentRow(x, depth + 1))}
       </View>
     );
   }
-  function signals(p: Project): Signal[] {
-    return agentList.flatMap((a) => {
-      const x = object(a.metadata["ciayn.node"]);
-      if (x.project !== p.key || typeof x.node !== "string") return [];
-      return [
-        {
-          node: x.node,
-          waiting:
-            (!!a.requiresAttention && a.attentionReason !== "error") ||
-            ["needs-review", "needs-decision"].includes(
-              String(object(a.metadata["ciayn.summary"]).state),
-            ),
-          error: a.status === "error" || a.attentionReason === "error",
-          running: a.status === "running",
-        },
-      ];
-    });
+  function wsRow(g: Group, w: Workspace, idea?: string): React.ReactNode {
+    const a = forWs(w).filter(
+        (agent) =>
+          !idea ||
+          (nodeLink(w, agent)?.project === g.mapKey &&
+            nodeLink(w, agent)?.node === idea),
+      ),
+      first = urgent(a),
+      key = "ws:" + w.ref.key,
+      rootAgents = a.filter(
+        (x) =>
+          !x.parentAgent || !a.some((p) => p.ref.key === x.parentAgent?.key),
+      );
+    const proposal = object(w.metadata["ciayn.proposal"]);
+    return (
+      <View
+        key={w.ref.key}
+        style={{
+          marginLeft: 12,
+          borderLeftWidth: 1,
+          borderStyle: nodeLink(w) ? "solid" : "dashed",
+          borderColor: c.border,
+          paddingLeft: 8,
+        }}
+      >
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => {
+            if (filter !== g.key) {
+              setFilter(g.key);
+              setSelected("ws:" + w.ref.key);
+            } else setCollapsed((s) => ({ ...s, [key]: s[key] === false }));
+          }}
+        >
+          <Text style={text}>
+            {first ? badge(first) : "Idle"} · {w.title ?? w.name} ·{" "}
+            {relativeTime(first?.lastActivityAt ?? w.lastPromptAt)}{" "}
+            {a.length > 1
+              ? badgeOrder
+                  .map((b) => {
+                    const n = a.filter((x) => badge(x) === b).length;
+                    return n ? `${b} ${n}` : "";
+                  })
+                  .filter(Boolean)
+                  .join(" / ")
+              : ""}
+          </Text>
+          <Text style={muted} numberOfLines={2}>
+            {summaryLine(first?.metadata["ciayn.summary"])}
+          </Text>
+        </Pressable>
+        {filter === g.key &&
+          !nodeLink(w) &&
+          button("Link to idea", () => setSelected("ws:" + w.ref.key))}
+        {proposal.project === g.mapKey &&
+          typeof proposal.node === "string" &&
+          g.nodes.some((n) => n.id === proposal.node) &&
+          button(
+            "Accept idea proposal",
+            () =>
+              void action(() =>
+                paseo.workspaces.ref(w.ref).setMetadata({
+                  "ciayn.node": {
+                    project: g.mapKey!,
+                    node: String(proposal.node),
+                  },
+                  "ciayn.proposal": null,
+                }),
+              ),
+          )}
+        {proposal.project === g.mapKey &&
+          typeof proposal.title === "string" &&
+          button(
+            `Accept new idea: ${proposal.title}`,
+            () =>
+              void action(async () => {
+                const local = g.projects.find(
+                  (p) => p.hostId === props.host.id,
+                );
+                if (!local || !g.mapKey)
+                  throw Error("Project identity unavailable");
+                const node = await save({
+                  project: g.mapKey,
+                  source: { title: local.displayName, path: local.rootPath },
+                  parent:
+                    typeof proposal.parent === "string"
+                      ? proposal.parent
+                      : null,
+                  title: String(proposal.title),
+                  status: "idea",
+                  notes: "",
+                  links: [],
+                });
+                try {
+                  await paseo.workspaces.ref(w.ref).setMetadata({
+                    "ciayn.node": { project: g.mapKey, node: node.id },
+                    "ciayn.proposal": null,
+                  });
+                } catch (error) {
+                  throw Error(
+                    `Idea ${node.id} was created, but linking failed: ${String(error)}`,
+                  );
+                }
+              }),
+          )}
+        {collapsed[key] === false && rootAgents.map((a) => agentRow(a, 1))}
+      </View>
+    );
   }
-  function attached(p: Project, id: string) {
-    return agentList.filter((a) => {
-      const x = object(a.metadata["ciayn.node"]);
-      return x.project === p.key && x.node === id;
-    });
-  }
-  function counts(p: Project, id: string) {
-    const descendants = new Set([id]);
-    let changed = true;
-    while (changed) {
+  function descendants(g: Group, id: string) {
+    const ids = new Set([id]);
+    for (let changed = true; changed; ) {
       changed = false;
-      for (const n of p.nodes)
-        if (n.parent && descendants.has(n.parent) && !descendants.has(n.id)) {
-          descendants.add(n.id);
+      for (const n of g.nodes)
+        if (n.parent && ids.has(n.parent) && !ids.has(n.id)) {
+          ids.add(n.id);
           changed = true;
         }
     }
-    const all = signals(p).filter((s) => descendants.has(s.node));
-    return `waiting ${all.filter((s) => s.waiting).length} / running ${all.filter((s) => s.running).length} / error ${all.filter((s) => s.error).length}`;
+    return ids;
   }
-  function openNode(p: Project, id: string) {
-    setFilter(p.key);
-    setSelected(id);
-    setEditing(null);
+  function ideaAgents(g: Group, id: string) {
+    const ids = descendants(g, id);
+    return visibleAgents(g).filter((a) => {
+      const w = workspaces[a.workspace.key];
+      const l = w && nodeLink(w, a);
+      return l?.project === g.mapKey && ids.has(l.node);
+    });
   }
-  function renderNode(
-    p: Project,
+  function attached(g: Group, id: string) {
+    return g.workspaces.filter(
+      (w) =>
+        !w.background &&
+        [nodeLink(w), ...forWs(w).map((a) => nodeLink(w, a))].some(
+          (link) => link?.project === g.mapKey && link.node === id,
+        ),
+    );
+  }
+  function ideaRow(
+    g: Group,
     n: Node,
     depth: number,
     visible: Set<string>,
     hidden: Map<string | null, number>,
     compact = false,
   ): React.ReactNode {
-    const key = p.key + "/" + n.id;
-    const children = orderedNodes(
-      p.nodes.filter((x) => x.parent === n.id && visible.has(x.id)),
-    );
-    const closed = !!collapsed[key];
+    const key = "idea:" + n.id,
+      down = g.nodes
+        .filter((x) => x.parent === n.id && visible.has(x.id))
+        .sort((a, b) => a.title.localeCompare(b.title)),
+      ag = ideaAgents(g, n.id),
+      first = urgent(ag),
+      ids = descendants(g, n.id),
+      ws = g.workspaces.filter((w) => {
+        const l = nodeLink(w);
+        return l?.project === g.mapKey && ids.has(l.node);
+      });
     return (
       <View
-        key={key}
+        key={n.id}
         style={{
-          marginLeft: depth ? 16 : 0,
+          marginLeft: depth * 14,
+          padding: 4,
           borderLeftWidth: depth ? 1 : 0,
           borderColor: c.border,
-          paddingLeft: 8,
-          paddingVertical: 4,
+          opacity: ["done", "dropped"].includes(n.status) ? 0.5 : 1,
         }}
       >
-        <View
-          style={{
-            flexDirection: "row",
-            flexWrap: "wrap",
-            alignItems: "center",
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => {
+            setFilter(g.key);
+            setSelected(n.id);
           }}
         >
-          {compact &&
-            children.length > 0 &&
-            button(closed ? "▸" : "▾", () =>
-              setCollapsed((v) => ({ ...v, [key]: !v[key] })),
-            )}
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => (compact ? setSelected(n.id) : openNode(p, n.id))}
-          >
-            <Text
-              style={{
-                ...text,
-                opacity: ["done", "dropped"].includes(n.status) ? 0.45 : 1,
-              }}
-            >
-              {n.title} · {n.status} · {counts(p, n.id)}
-            </Text>
-          </Pressable>
-        </View>
-        {!compact && attached(p, n.id).map(agentRow)}
-        {!closed &&
-          children.map((k) =>
-            renderNode(p, k, depth + 1, visible, hidden, compact),
+          <Text style={text}>
+            {n.status} · {n.title} · links {n.links.length} · ideas{" "}
+            {ids.size - 1} · workspaces {ws.length} · agents {ag.length}
+          </Text>
+          <Text style={muted} numberOfLines={2}>
+            {summaryLine(first?.metadata["ciayn.summary"])}
+          </Text>
+        </Pressable>
+        {compact &&
+          down.length > 0 &&
+          button(collapsed[key] ? "▸" : "▾", () =>
+            setCollapsed((s) => ({ ...s, [key]: !s[key] })),
           )}
+        {attached(g, n.id)
+          .filter((w) => filter || live(w))
+          .map((w) => wsRow(g, w, n.id))}
+        {!collapsed[key] &&
+          down.map((x) => ideaRow(g, x, depth + 1, visible, hidden, compact))}
         {!compact && (hidden.get(n.id) ?? 0) > 0 && (
           <Text style={muted}>+{hidden.get(n.id)}</Text>
         )}
       </View>
     );
   }
-  function unsortedFor(p: Project) {
-    return agentList.filter((a) => {
-      const attachment = object(a.metadata["ciayn.node"]);
-      if (attachment.node) return false;
-      if (a.hostId !== props.host.id) return false;
-      const w = workspaces[a.workspace.key];
-      return w && matches.data?.[w.projectRootPath] === p.key;
-    });
+  function projectBody(g: Group) {
+    const ws = g.workspaces.filter((w) => !w.background),
+      liveWs = ws.filter(live),
+      bgAll = backgroundGroups(allWs, list),
+      bg = {
+        count: g.workspaces.filter((w) => w.background).length,
+        waiting: visibleAgents(g).filter(
+          (a) =>
+            g.workspaces.some(
+              (w) => w.background && w.ref.key === a.workspace.key,
+            ) &&
+            [
+              "Error",
+              "Approval needed",
+              "Decision needed",
+              "Review needed",
+            ].includes(badge(a)),
+        ).length,
+        lifted: bgAll.lifted.filter((a) =>
+          g.workspaces.some((w) => w.ref.key === a.workspace.key),
+        ),
+      },
+      isSingle = filter === g.key;
+    const direct = new Set(
+      (isSingle ? ws : liveWs)
+        .map((w) => nodeLink(w))
+        .filter((x) => x?.project === g.mapKey)
+        .map((x) => x!.node),
+    );
+    for (const w of isSingle ? ws : liveWs)
+      for (const a of forWs(w)) {
+        const link = nodeLink(w, a);
+        if (link?.project === g.mapKey) direct.add(link.node);
+      }
+    const scoped = liveIdeaPaths(g.nodes, direct);
+    const visible = isSingle
+      ? new Set(g.nodes.map((n) => n.id))
+      : scoped.visible;
+    const hidden = isSingle ? new Map<string | null, number>() : scoped.hidden;
+    const roots = g.nodes
+      .filter((n) => visible.has(n.id) && (!n.parent || !visible.has(n.parent)))
+      .sort((a, b) => a.title.localeCompare(b.title));
+    const unattached = (isSingle ? ws : liveWs).filter(
+      (w) =>
+        !nodeLink(w) ||
+        !g.nodes.some(
+          (n) =>
+            n.id === nodeLink(w)?.node && nodeLink(w)?.project === g.mapKey,
+        ),
+    );
+    const chosen = g.nodes.find((n) => n.id === selected);
+    const chosenWs = ws.find((w) => "ws:" + w.ref.key === selected);
+    const projectRoot = "project:" + g.key;
+    const graphNodes = [
+      { id: projectRoot, title: g.title, parent: null, status: "project" },
+      ...g.nodes.map((n) => ({
+        id: n.id,
+        title: n.title,
+        parent: n.parent ?? projectRoot,
+        status: n.status,
+      })),
+      ...ws.map((w) => {
+        const link = nodeLink(w);
+        const linked =
+          link?.project === g.mapKey && g.nodes.some((n) => n.id === link.node);
+        return {
+          id: "ws:" + w.ref.key,
+          title: `${urgent(forWs(w)) ? badge(urgent(forWs(w))!) : "Idle"} · ${w.title ?? w.name} · ${relativeTime(urgent(forWs(w))?.lastActivityAt ?? w.lastPromptAt)}`,
+          detail: [
+            forWs(w).length > 1
+              ? badgeOrder
+                  .map((b) => {
+                    const count = forWs(w).filter((a) => badge(a) === b).length;
+                    return count ? `${b} ${count}` : "";
+                  })
+                  .filter(Boolean)
+                  .join(" / ")
+              : "",
+            summaryLine(urgent(forWs(w))?.metadata["ciayn.summary"]),
+          ]
+            .filter(Boolean)
+            .join(" · "),
+          parent: linked ? link!.node : projectRoot,
+          status: linked ? "workspace" : "unlinked workspace",
+        };
+      }),
+      ...ws.flatMap((w) =>
+        forWs(w)
+          .filter(
+            (a) =>
+              !a.parentAgent ||
+              !list.some((p) => p.ref.key === a.parentAgent?.key),
+          )
+          .map((a) => ({
+            id: "agent:" + a.ref.key,
+            title: `${badge(a)} · ${a.title ?? "Agent"} · ${relativeTime(a.lastActivityAt)}`,
+            detail: summaryLine(a.metadata["ciayn.summary"]),
+            parent:
+              nodeLink(w, a)?.node !== nodeLink(w)?.node &&
+              nodeLink(w, a)?.project === g.mapKey
+                ? nodeLink(w, a)!.node
+                : "ws:" + w.ref.key,
+            status: badge(a),
+          })),
+      ),
+    ];
+    const first = urgent(visibleAgents(g));
+    return (
+      <View key={g.key} style={{ gap: 5 }}>
+        <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+          <Text style={{ ...text, fontWeight: "600", fontSize: 16 }}>
+            {g.title}
+            {g.projects.every((p) => p.hostId !== props.host.id)
+              ? ` (${g.projects[0].hostId})`
+              : ""}{" "}
+            · {first ? badge(first) : "Idle"} ·{" "}
+            {badgeOrder
+              .map((b) => {
+                const n = visibleAgents(g).filter((a) => badge(a) === b).length;
+                return n ? `${b} ${n}` : "";
+              })
+              .filter(Boolean)
+              .join(" / ")}{" "}
+            · background {bg.count} (waiting {bg.waiting})
+          </Text>
+          {!isSingle &&
+            button(`ideas ${g.nodes.length - direct.size}`, () => {
+              setFilter(g.key);
+              setSelected(null);
+            })}
+        </View>
+        {isSingle && button("Add root idea", () => edit(g))}
+        {isSingle && !props.layout.compact ? (
+          <Graph
+            project={g.key}
+            nodes={graphNodes}
+            selected={selected}
+            onSelect={(id) => {
+              if (id.startsWith("agent:")) {
+                const a = list.find((a) => "agent:" + a.ref.key === id);
+                if (a)
+                  props.navigation?.openAgent({
+                    agentId: a.id,
+                    serverId: a.hostId,
+                  });
+              } else setSelected(id);
+            }}
+            colors={c}
+            counts={Object.fromEntries(
+              graphNodes.map((n) => [
+                n.id,
+                n.id.startsWith("ws:") ||
+                n.id.startsWith("agent:") ||
+                n.id.startsWith("project:")
+                  ? ""
+                  : `${ideaAgents(g, n.id).length} agents`,
+              ]),
+            )}
+          />
+        ) : (
+          <>
+            {roots.map((n) => ideaRow(g, n, 0, visible, hidden, isSingle))}
+            {(hidden.get(null) ?? 0) > 0 && (
+              <Text style={muted}>+{hidden.get(null)}</Text>
+            )}
+            {unattached.map((w) => wsRow(g, w))}
+          </>
+        )}
+        {isSingle && chosen && (
+          <View style={{ borderWidth: 1, borderColor: c.border, padding: 8 }}>
+            <Text style={text}>
+              {chosen.title} · {chosen.status} · {chosen.links.length} links
+            </Text>
+            <Text style={muted}>{chosen.notes}</Text>
+            {chosen.links.map((l) => (
+              <Text key={l.url} style={muted}>
+                {l.label}: {l.url}
+              </Text>
+            ))}
+            {attached(g, chosen.id).map((w) => wsRow(g, w, chosen.id))}
+            <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
+              {button("Edit", () => edit(g, chosen))}
+              {button("Add child", () => edit(g, undefined, chosen.id))}
+              {button("Branch: sibling copy", () =>
+                edit(g, chosen, chosen.parent, true),
+              )}
+              {button("Branch: child alternative", () =>
+                edit(g, chosen, chosen.id, true),
+              )}
+              {button(
+                "New workspace",
+                () =>
+                  void action(async () => {
+                    const p =
+                      g.projects.find((x) => x.hostId === props.host.id) ??
+                      g.projects[0];
+                    const w = await paseo.projects.ref(p.ref).createWorkspace();
+                    try {
+                      await w.setMetadata({
+                        "ciayn.node": { project: g.mapKey!, node: chosen.id },
+                      });
+                    } catch (error) {
+                      throw Error(
+                        `Workspace ${w.id} was created, but linking failed: ${String(error)}`,
+                      );
+                    }
+                  }),
+              )}
+            </View>
+          </View>
+        )}
+        {isSingle && chosenWs && (
+          <View>
+            <Text style={text}>{chosenWs.title ?? chosenWs.name}</Text>
+            {wsRow(g, chosenWs)}
+            {!nodeLink(chosenWs) &&
+              g.nodes.map((n) => (
+                <View key={n.id}>
+                  {button(
+                    `Link to idea: ${n.title}`,
+                    () =>
+                      void action(() =>
+                        paseo.workspaces.ref(chosenWs.ref).setMetadata({
+                          "ciayn.node": { project: g.mapKey!, node: n.id },
+                        }),
+                      ),
+                  )}
+                </View>
+              ))}
+          </View>
+        )}
+        {bg.lifted.map((a) => agentRow(a))}
+      </View>
+    );
   }
-  const loose = agentList.filter((a) => {
-    const x = object(a.metadata["ciayn.node"]);
-    if (typeof x.node === "string") {
-      return !projects.some(
-        (p) => p.key === x.project && p.nodes.some((n) => n.id === x.node),
-      );
-    }
-    if (a.hostId !== props.host.id) return true;
-    const w = workspaces[a.workspace.key];
-    return !w || !matches.data?.[w.projectRootPath];
+  const liveGroups = groups.filter((g) => g.workspaces.some(live)),
+    quiet = groups.filter((g) => !g.workspaces.some(live));
+  liveGroups.sort((a, b) => {
+    const rank = (g: Group) => {
+      const badges = visibleAgents(g).map(badge);
+      return badges.some((b) =>
+        ["Approval needed", "Decision needed", "Review needed"].includes(b),
+      )
+        ? 0
+        : badges.includes("Error")
+          ? 1
+          : badges.includes("Running")
+            ? 2
+            : 3;
+    };
+    return rank(a) - rank(b) || a.title.localeCompare(b.title);
   });
   return (
     <ScrollView
       style={{ backgroundColor: c.surface0, flex: 1 }}
       contentContainerStyle={{
         padding: props.layout.compact ? 12 : 20,
-        gap: 10,
+        gap: 12,
       }}
     >
-      {refs.map((r) => (
-        <AgentObserver key={r.key} refId={r} report={reportAgent} />
+      {agentRefs.map((r) => (
+        <AgentObserver key={r.key} refId={r} report={updateAgent} />
       ))}
-      {wsrefs.map((r) => (
-        <WorkspaceObserver key={r.key} refId={r} report={reportWorkspace} />
+      {wsRefs.map((r) => (
+        <WorkspaceObserver key={r.key} refId={r} report={updateWs} />
+      ))}
+      {projectRefs.map((r) => (
+        <ProjectObserver key={r.key} refId={r} report={updateProject} />
       ))}
       <Text style={{ ...text, fontSize: 20 }}>Idea map</Text>
       {result.isError && (
         <Text style={{ color: c.statusDanger }}>{String(result.error)}</Text>
       )}
       {error !== "" && <Text style={{ color: c.statusDanger }}>{error}</Text>}
-      <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
-        {button("All projects", () => {
-          setFilter("all");
-          setSelected(null);
-          setEditing(null);
-        })}
-        {button("Refresh", () => void result.refetch())}
-      </View>
-      {filter === "all" ? (
-        <>
-          {[...projects]
-            .sort(
-              (a, b) =>
-                priority([
-                  ...signals(a),
-                  ...unsortedFor(a).map((a) => ({
-                    node: "",
-                    waiting:
-                      !!a.requiresAttention && a.attentionReason !== "error",
-                    error:
-                      a.status === "error" || a.attentionReason === "error",
-                    running: a.status === "running",
-                  })),
-                ]) -
-                  priority([
-                    ...signals(b),
-                    ...unsortedFor(b).map((a) => ({
-                      node: "",
-                      waiting:
-                        !!a.requiresAttention && a.attentionReason !== "error",
-                      error:
-                        a.status === "error" || a.attentionReason === "error",
-                      running: a.status === "running",
-                    })),
-                  ]) || a.title.localeCompare(b.title),
-            )
-            .map((p) => {
-              const view = selectActive(p.nodes, signals(p));
-              const roots = orderedNodes(
-                p.nodes.filter(
-                  (n) =>
-                    view.visible.has(n.id) &&
-                    (!n.parent || !view.visible.has(n.parent)),
-                ),
-              );
-              return (
-                <View key={p.key}>
-                  <View
-                    style={{
-                      flexDirection: "row",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                    }}
-                  >
-                    <Text style={{ ...text, fontSize: 17, fontWeight: "600" }}>
-                      {p.title}
-                    </Text>
-                    {button(
-                      `ideas ${p.nodes.length - view.active.size}`,
-                      () => {
-                        setFilter(p.key);
-                        setSelected(null);
-                      },
-                    )}
-                  </View>
-                  {roots.map((n) =>
-                    renderNode(p, n, 0, view.visible, view.hidden),
-                  )}
-                  {(view.hidden.get(null) ?? 0) > 0 && (
-                    <Text style={muted}>+{view.hidden.get(null)}</Text>
-                  )}
-                  <Text style={muted}>Unsorted</Text>
-                  {unsortedFor(p).map(agentRow)}
-                </View>
-              );
-            })}
-          {Array.from(new Set(loose.map((a) => a.hostId))).map((host) => (
-            <View key={host}>
-              <Text style={text}>Unsorted ({host})</Text>
-              {loose.filter((a) => a.hostId === host).map(agentRow)}
-            </View>
-          ))}
-        </>
+      {absoluteTime !== "" && <Text style={muted}>{absoluteTime}</Text>}
+      {button("All projects", () => {
+        setFilter(null);
+        setSelected(null);
+      })}
+      {button("Refresh", () => void result.refetch())}
+      {filter ? (
+        groups.filter((g) => g.key === filter).map(projectBody)
       ) : (
-        projects
-          .filter((p) => p.key === filter)
-          .map((p) => {
-            const all = new Set(p.nodes.map((n) => n.id));
-            const chosen = p.nodes.find((n) => n.id === selected);
-            return (
-              <View key={p.key} style={{ gap: 8 }}>
-                <Text style={{ ...text, fontSize: 17, fontWeight: "600" }}>
-                  {p.title}
-                </Text>
-                {button("Add root node", () => edit(p.key))}
-                {props.layout.compact ? (
-                  orderedNodes(
-                    p.nodes.filter((n) => !n.parent || !all.has(n.parent)),
-                  ).map((n) => renderNode(p, n, 0, all, new Map(), true))
-                ) : (
-                  <Graph
-                    project={props.host.id + "/" + p.key}
-                    nodes={p.nodes}
-                    selected={selected}
-                    onSelect={setSelected}
-                    colors={c}
-                    counts={Object.fromEntries(
-                      p.nodes.map((n) => [n.id, counts(p, n.id)]),
-                    )}
-                  />
-                )}
-                {chosen && (
-                  <View
-                    style={{
-                      borderWidth: 1,
-                      borderColor: c.border,
-                      padding: 10,
-                      gap: 5,
-                    }}
-                  >
-                    <Text style={text}>
-                      {chosen.title} · {chosen.status} · {counts(p, chosen.id)}
-                    </Text>
-                    <Text style={muted}>{chosen.notes}</Text>
-                    {chosen.links.map((l) => (
-                      <Text key={l.url} style={muted}>
-                        {l.label}: {l.url}
-                      </Text>
-                    ))}
-                    {attached(p, chosen.id).map(agentRow)}
-                    <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
-                      {button("Edit", () => edit(p.key, chosen))}
-                      {button("Add child", () =>
-                        edit(p.key, undefined, chosen.id),
-                      )}
-                      {button("Start agent", () => {
-                        edit(p.key, chosen);
-                        setWorkspaceId("");
-                        setPrompt("");
-                      })}
-                    </View>
-                  </View>
-                )}
-                <Text style={muted}>Unsorted</Text>
-                {unsortedFor(p).map(agentRow)}
-              </View>
-            );
-          })
-      )}
-      <Text style={text}>Add project from a local checkout</Text>
-      <TextInput
-        placeholder="Project title"
-        placeholderTextColor={c.foregroundMuted}
-        value={projectTitle}
-        onChangeText={setProjectTitle}
-        style={input}
-      />
-      <TextInput
-        placeholder="Checkout path"
-        placeholderTextColor={c.foregroundMuted}
-        value={projectPath}
-        onChangeText={setProjectPath}
-        style={input}
-      />
-      {button(
-        "Add project",
-        () =>
-          void action(async () => {
-            await addProject({ title: projectTitle, path: projectPath });
-            setProjectTitle("");
-            setProjectPath("");
-          }),
+        <>
+          {liveGroups.map(projectBody)}
+          {button(`quiet projects ${quiet.length}`, () =>
+            setShowQuiet((x) => !x),
+          )}
+          {showQuiet && quiet.map(projectBody)}
+        </>
       )}
       {editing && (
         <View
-          style={{ gap: 7, borderWidth: 1, borderColor: c.border, padding: 10 }}
+          style={{ borderWidth: 1, borderColor: c.border, padding: 10, gap: 6 }}
         >
-          <Text style={text}>
-            {editing.id ? "Edit node or start agent" : "New node"}
-          </Text>
+          <Text style={text}>{editing.id ? "Edit idea" : "New idea"}</Text>
           <TextInput
             placeholder="Title"
             placeholderTextColor={c.foregroundMuted}
@@ -608,7 +863,7 @@ export function MapScreen(props: PluginScreenProps) {
             {(["idea", "active", "blocked", "done", "dropped"] as const).map(
               (s) => (
                 <View key={s}>
-                  {button((state === s ? "✓ " : "") + s, () => setState(s))}
+                  {button((status === s ? "✓ " : "") + s, () => setStatus(s))}
                 </View>
               ),
             )}
@@ -629,69 +884,18 @@ export function MapScreen(props: PluginScreenProps) {
             style={input}
           />
           {button(
-            "Save node",
+            "Save idea",
             () =>
               void action(async () => {
                 await save({
                   ...editing,
                   title,
-                  status: state,
+                  status,
                   links: JSON.parse(links),
                   notes,
                 });
                 setEditing(null);
               }),
-          )}
-          {editing.id && (
-            <>
-              <Text style={text}>Start agent in a workspace</Text>
-              {localWorkspaces.map((w) => (
-                <View key={w.ref.key}>
-                  {button((workspaceId === w.id ? "✓ " : "") + w.name, () =>
-                    setWorkspaceId(w.id),
-                  )}
-                </View>
-              ))}
-              <TextInput
-                placeholder="Provider"
-                placeholderTextColor={c.foregroundMuted}
-                value={provider}
-                onChangeText={setProvider}
-                style={input}
-              />
-              <TextInput
-                placeholder="Prompt"
-                placeholderTextColor={c.foregroundMuted}
-                value={prompt}
-                onChangeText={setPrompt}
-                multiline
-                style={input}
-              />
-              {button(
-                "Create agent",
-                () =>
-                  void action(async () => {
-                    if (!workspaceId) throw Error("Select a workspace");
-                    const agent = await paseo.workspaces
-                      .ref(workspaceId)
-                      .agents.create({
-                        config: { provider },
-                        prompt: prompt || undefined,
-                        metadata: {
-                          "ciayn.node": {
-                            project: editing.project,
-                            node: editing.id!,
-                          },
-                        },
-                      });
-                    props.navigation?.openAgent({
-                      agentId: agent.id,
-                      serverId: props.host.id,
-                    });
-                    setEditing(null);
-                  }),
-              )}
-            </>
           )}
           {button("Cancel", () => setEditing(null))}
         </View>
