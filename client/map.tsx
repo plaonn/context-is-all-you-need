@@ -1,3 +1,6 @@
+import { useTranslation } from "@getpaseo/plugin/client";
+import { messages } from "./strings";
+import { mergeSingleAgent } from "./work-nodes";
 import { BadgeChip } from "./badge";
 import { summaryLine } from "../shared/summary-text";
 import { Graph } from "./graph";
@@ -93,6 +96,7 @@ function object(v: unknown): Record<string, unknown> {
     : {};
 }
 export function MapSettings({ theme }: PluginSurfaceProps) {
+  const { t } = useTranslation(messages);
   const s = useSettings(settings);
   const [path, setPath] = useState("");
   useEffect(() => {
@@ -105,11 +109,10 @@ export function MapSettings({ theme }: PluginSurfaceProps) {
         backgroundColor: theme.colors.surface0,
         flex: 1,
         gap: 12,
+        flexGrow: 1,
       }}
     >
-      <Text style={{ color: theme.colors.foreground }}>
-        Map repository path on this host
-      </Text>
+      <Text style={{ color: theme.colors.foreground }}>{t("mapPath")}</Text>
       <TextInput
         value={path}
         onChangeText={setPath}
@@ -126,7 +129,7 @@ export function MapSettings({ theme }: PluginSurfaceProps) {
           if (s.status === "ready") void s.save({ path }, s.revision);
         }}
       >
-        <Text style={{ color: theme.colors.accent }}>Save</Text>
+        <Text style={{ color: theme.colors.accent }}>{t("saveSettings")}</Text>
       </Pressable>
       {s.saveError && (
         <Text style={{ color: theme.colors.statusDanger }}>{s.saveError}</Text>
@@ -143,6 +146,7 @@ type Group = {
   mapKey: string | null;
 };
 export function MapScreen(props: PluginScreenProps) {
+  const { t } = useTranslation(messages);
   const c = props.theme.colors,
     paseo = usePaseo(),
     read = useRpc(mapRpc),
@@ -223,6 +227,24 @@ export function MapScreen(props: PluginScreenProps) {
     [notes, setNotes] = useState(""),
     [links, setLinks] = useState("[]"),
     [status, setStatus] = useState<Node["status"]>("idea");
+  const stateText = (b: Badge) =>
+    ({
+      Error: t("error"),
+      "Approval needed": t("approval"),
+      "Decision needed": t("decision"),
+      "Review needed": t("review"),
+      Running: t("running"),
+      Done: t("done"),
+      Idle: t("idle"),
+    })[b];
+  const time = (at: string | null) => {
+    const r = relativeTime(at);
+    if (r === "now") return t("now");
+    return r
+      .replace("m ago", ` ${t("minutes")}`)
+      .replace("h ago", ` ${t("hours")}`)
+      .replace("d ago", ` ${t("days")}`);
+  };
   const badge = (a: Agent) =>
     baseBadge(a, !!workspaces[a.workspace.key]?.background);
   const urgent = (items: Agent[]) =>
@@ -303,7 +325,17 @@ export function MapScreen(props: PluginScreenProps) {
       padding: 6,
     };
   const button = (label: string, fn: () => void) => (
-    <Pressable accessibilityRole="button" onPress={fn} style={{ padding: 5 }}>
+    <Pressable
+      accessibilityRole="button"
+      onPress={fn}
+      style={{
+        paddingHorizontal: 10,
+        paddingVertical: 7,
+        borderRadius: 8,
+        backgroundColor: c.surface2,
+        margin: 2,
+      }}
+    >
       <Text style={text}>{label}</Text>
     </Pressable>
   );
@@ -314,6 +346,7 @@ export function MapScreen(props: PluginScreenProps) {
     a: Agent,
     depth = 0,
     workspaceName?: string,
+    showSummary = true,
   ): React.ReactNode {
     const children = list.filter((x) => x.parentAgent?.key === a.ref.key);
     const descendants: Agent[] = [];
@@ -356,17 +389,21 @@ export function MapScreen(props: PluginScreenProps) {
           <View style={{ flexDirection: "row", alignItems: "center" }}>
             {chip(badge(a))}
             <Text numberOfLines={1} style={{ ...text, flex: 1 }}>
-              {workspaceName ? `${workspaceName} · ` : ""}
-              {a.title ?? "Agent"} · {relativeTime(a.lastActivityAt)}
+              {workspaceName && forWs(workspaces[a.workspace.key]).length === 1
+                ? workspaceName
+                : (a.title ?? t("agents"))}{" "}
+              {time(a.lastActivityAt)}
             </Text>
           </View>
-          <Text numberOfLines={2} style={muted}>
-            {summaryLine(summary)}
-          </Text>
+          {showSummary && (
+            <Text numberOfLines={2} style={muted}>
+              {summaryLine(summary)}
+            </Text>
+          )}
         </Pressable>
         {children.length > 0 &&
           button(
-            `${collapsed[key] !== false ? "▸" : "▾"} ${children.length} children · ${top ? badge(top) : "Idle"}`,
+            `${collapsed[key] !== false ? "▸" : "▾"} ${children.length} ${t("children")}  ${top ? stateText(badge(top)) : t("idle")}`,
             () => setCollapsed((s) => ({ ...s, [key]: s[key] === false })),
           )}
         {collapsed[key] === false &&
@@ -423,13 +460,13 @@ export function MapScreen(props: PluginScreenProps) {
           <View style={{ flexDirection: "row", alignItems: "center" }}>
             {chip(first ? badge(first) : "Idle")}
             <Text style={{ ...text, flex: 1 }}>
-              {w.title ?? w.name} ·{" "}
-              {relativeTime(first?.lastActivityAt ?? w.lastPromptAt)}{" "}
+              {w.title ?? w.name}{" "}
+              {time(first?.lastActivityAt ?? w.lastPromptAt)}{" "}
               {a.length > 1
                 ? badgeOrder
                     .map((b) => {
                       const n = a.filter((x) => badge(x) === b).length;
-                      return n ? `${b} ${n}` : "";
+                      return n ? `${stateText(b)} ${n}` : "";
                     })
                     .filter(Boolean)
                     .join(" / ")
@@ -442,12 +479,12 @@ export function MapScreen(props: PluginScreenProps) {
         </Pressable>
         {filter === g.key &&
           !nodeLink(w) &&
-          button("Link to idea", () => setSelected("ws:" + w.ref.key))}
+          button(t("link"), () => setSelected("ws:" + w.ref.key))}
         {proposal.project === g.mapKey &&
           typeof proposal.node === "string" &&
           g.nodes.some((n) => n.id === proposal.node) &&
           button(
-            "Accept idea proposal",
+            t("accept"),
             () =>
               void action(() =>
                 paseo.workspaces.ref(w.ref).setMetadata({
@@ -462,14 +499,13 @@ export function MapScreen(props: PluginScreenProps) {
         {proposal.project === g.mapKey &&
           typeof proposal.title === "string" &&
           button(
-            `Accept new idea: ${proposal.title}`,
+            `${t("accept")}: ${proposal.title}`,
             () =>
               void action(async () => {
                 const local = g.projects.find(
                   (p) => p.hostId === props.host.id,
                 );
-                if (!local || !g.mapKey)
-                  throw Error("Project identity unavailable");
+                if (!local || !g.mapKey) throw Error(t("identityUnavailable"));
                 const node = await save({
                   project: g.mapKey,
                   source: { title: local.displayName, path: local.rootPath },
@@ -494,7 +530,9 @@ export function MapScreen(props: PluginScreenProps) {
                 }
               }),
           )}
-        {collapsed[key] === false && rootAgents.map((a) => agentRow(a, 1))}
+        {a.length > 1 &&
+          collapsed[key] === false &&
+          rootAgents.map((a) => agentRow(a, 1))}
       </View>
     );
   }
@@ -577,8 +615,7 @@ export function MapScreen(props: PluginScreenProps) {
           }}
         >
           <Text style={text}>
-            {n.status} · {n.title} · links {n.links.length} · ideas{" "}
-            {ids.size - 1} · workspaces {ws.length} · agents {ag.length}
+            {n.title} {n.status !== "active" ? t(n.status) : ""}
           </Text>
           <Text style={muted} numberOfLines={2}>
             {summaryLine(first?.metadata["ciayn.summary"])}
@@ -600,6 +637,59 @@ export function MapScreen(props: PluginScreenProps) {
       </View>
     );
   }
+  const editor = editing && (
+    <View
+      style={{ borderWidth: 1, borderColor: c.border, padding: 10, gap: 6 }}
+    >
+      <Text style={text}>{editing.id ? t("editIdea") : t("newIdea")}</Text>
+      <TextInput
+        placeholder={t("title")}
+        placeholderTextColor={c.foregroundMuted}
+        value={title}
+        onChangeText={setTitle}
+        style={input}
+      />
+      <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
+        {(["idea", "active", "blocked", "done", "dropped"] as const).map(
+          (s) => (
+            <View key={s}>
+              {button((status === s ? "✓ " : "") + t(s), () => setStatus(s))}
+            </View>
+          ),
+        )}
+      </View>
+      <Text style={muted}>{t("links")}</Text>
+      <TextInput
+        multiline
+        value={links}
+        onChangeText={setLinks}
+        style={input}
+      />
+      <TextInput
+        multiline
+        placeholder={t("notes")}
+        placeholderTextColor={c.foregroundMuted}
+        value={notes}
+        onChangeText={setNotes}
+        style={input}
+      />
+      {button(
+        t("save"),
+        () =>
+          void action(async () => {
+            await save({
+              ...editing,
+              title,
+              status,
+              links: JSON.parse(links),
+              notes,
+            });
+            setEditing(null);
+          }),
+      )}
+      {button(t("cancel"), () => setEditing(null))}
+    </View>
+  );
   function projectBody(g: Group) {
     const ws = g.workspaces.filter((w) => !w.background),
       liveWs = ws.filter(live),
@@ -663,7 +753,7 @@ export function MapScreen(props: PluginScreenProps) {
     const projectCounts = badgeOrder
       .map((b) => {
         const count = visibleAgents(g).filter((a) => badge(a) === b).length;
-        return count ? `${b} ${count}` : "";
+        return count ? `${stateText(b)} ${count}` : "";
       })
       .filter(Boolean)
       .join(" / ");
@@ -681,14 +771,20 @@ export function MapScreen(props: PluginScreenProps) {
         title: n.title,
         parent: n.parent ?? projectRoot,
         status: n.status,
+        dots: ideaAgents(g, n.id).map((a) => badge(a)),
       })),
       ...graphWs.map((w) => {
         const link = nodeLink(w);
+        const work = mergeSingleAgent(
+          w.ref.key,
+          forWs(w).map((a) => a.ref.key),
+        );
         const linked =
           link?.project === g.mapKey && g.nodes.some((n) => n.id === link.node);
         return {
           id: "ws:" + w.ref.key,
-          title: `${w.title ?? w.name} · ${relativeTime(urgent(forWs(w))?.lastActivityAt ?? w.lastPromptAt)}`,
+          title: w.title ?? w.name,
+          dots: work.dotAgents.map((id) => badge(agents[id])),
           badge: urgent(forWs(w))
             ? badge(urgent(forWs(w))!)
             : ("Idle" as const),
@@ -697,7 +793,7 @@ export function MapScreen(props: PluginScreenProps) {
               ? badgeOrder
                   .map((b) => {
                     const count = forWs(w).filter((a) => badge(a) === b).length;
-                    return count ? `${b} ${count}` : "";
+                    return count ? `${stateText(b)} ${count}` : "";
                   })
                   .filter(Boolean)
                   .join(" / ")
@@ -710,200 +806,272 @@ export function MapScreen(props: PluginScreenProps) {
           status: linked ? "workspace" : "unlinked workspace",
         };
       }),
-      ...graphWs.flatMap((w) =>
-        forWs(w).map((a) => ({
-          id: "agent:" + a.ref.key,
-          title: `${a.title ?? "Agent"} · ${relativeTime(a.lastActivityAt)}`,
-          badge: badge(a),
-          detail: summaryLine(a.metadata["ciayn.summary"]),
-          parent:
-            a.parentAgent &&
-            list.some(
-              (p) =>
-                p.ref.key === a.parentAgent?.key &&
-                graphWs.some((w) => w.ref.key === p.workspace.key),
-            )
-              ? "agent:" + a.parentAgent.key
-              : nodeLink(w, a)?.node !== nodeLink(w)?.node &&
-                  nodeLink(w, a)?.project === g.mapKey
-                ? nodeLink(w, a)!.node
-                : "ws:" + w.ref.key,
-          status: badge(a),
-        })),
-      ),
     ];
     return (
-      <View key={g.key} style={{ gap: 5 }}>
-        <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+      <View key={g.key} style={{ gap: 5, flex: isSingle ? 1 : undefined }}>
+        {!isSingle && (
           <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              flex: 1,
-            }}
+            style={{ flexDirection: "row", justifyContent: "space-between" }}
           >
-            {chip(first ? badge(first) : "Idle")}
-            <Text
-              style={{
-                ...text,
-                fontWeight: "600",
-                fontSize: 16,
-                flexShrink: 1,
-              }}
-            >
-              {g.title}
-              {g.projects.every((p) => p.hostId !== props.host.id)
-                ? ` (${g.projects[0].hostId})`
-                : ""}{" "}
-              ·{" "}
-              {badgeOrder
-                .map((b) => {
+            <View style={{ flex: 1, gap: 6 }}>
+              <Text style={{ ...text, fontWeight: "700", fontSize: 17 }}>
+                {g.title}
+                {g.projects.every((p) => p.hostId !== props.host.id)
+                  ? ` (${g.projects[0].hostId})`
+                  : ""}
+              </Text>
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: 6,
+                }}
+              >
+                {badgeOrder.map((b) => {
                   const n = visibleAgents(g).filter(
                     (a) => badge(a) === b,
                   ).length;
-                  return n ? `${b} ${n}` : "";
-                })
-                .filter(Boolean)
-                .join(" / ")}{" "}
-              · background {bg.count}
-              {bg.waiting ? ` (waiting ${bg.waiting})` : ""}
-            </Text>
-          </View>
-          {!isSingle &&
-            button(`ideas ${g.nodes.length - direct.size}`, () => {
-              setFilter(g.key);
-              setSelected(null);
-            })}
-        </View>
-        {isSingle && button("Add root idea", () => edit(g))}
-        {isSingle && !props.layout.compact ? (
-          <Graph
-            project={g.key}
-            nodes={graphNodes}
-            selected={selected}
-            onSelect={(id) => {
-              if (id.startsWith("agent:")) {
-                const a = list.find((a) => "agent:" + a.ref.key === id);
-                if (a)
-                  props.navigation?.openAgent({
-                    agentId: a.id,
-                    serverId: a.hostId,
-                  });
-              } else setSelected(id);
-            }}
-            colors={c}
-            counts={Object.fromEntries(
-              graphNodes.map((n) => [
-                n.id,
-                n.id.startsWith("ws:") ||
-                n.id.startsWith("agent:") ||
-                n.id.startsWith("project:")
-                  ? ""
-                  : `${ideaAgents(g, n.id).length} agents`,
-              ]),
-            )}
-          />
-        ) : (
-          <>
-            {roots.map((n) => ideaRow(g, n, 0, visible, hidden, isSingle))}
-            {(hidden.get(null) ?? 0) > 0 && (
-              <Text style={muted}>+{hidden.get(null)}</Text>
-            )}
-            {unattached.map((w) => wsRow(g, w))}
-          </>
-        )}
-        {isSingle && chosen && (
-          <View style={{ borderWidth: 1, borderColor: c.border, padding: 8 }}>
-            <Text style={text}>
-              {chosen.title} · {chosen.status} · {chosen.links.length} links
-            </Text>
-            <Text style={muted}>{chosen.notes}</Text>
-            {chosen.links.map((l) => (
-              <Text key={l.url} style={muted}>
-                {l.label}: {l.url}
-              </Text>
-            ))}
-            {attached(g, chosen.id).map((w) => wsRow(g, w, chosen.id))}
-            <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
-              {button("Edit", () => edit(g, chosen))}
-              {button("Add child", () => edit(g, undefined, chosen.id))}
-              {button("Branch: sibling copy", () =>
-                edit(g, chosen, chosen.parent, true),
-              )}
-              {button("Branch: child alternative", () =>
-                edit(g, chosen, chosen.id, true),
-              )}
-              {button(
-                "New workspace",
-                () =>
-                  void action(async () => {
-                    const p =
-                      g.projects.find((x) => x.hostId === props.host.id) ??
-                      g.projects[0];
-                    const w = await paseo.projects.ref(p.ref).createWorkspace();
-                    try {
-                      await w.setMetadata({
-                        "ciayn.node": { project: g.mapKey!, node: chosen.id },
-                      });
-                    } catch (error) {
-                      throw Error(
-                        `Workspace ${w.id} was created, but linking failed: ${String(error)}`,
-                      );
-                    }
-                  }),
-              )}
-            </View>
-          </View>
-        )}
-        {isSingle && chosenWs && (
-          <View>
-            <Text style={text}>{chosenWs.title ?? chosenWs.name}</Text>
-            {wsRow(g, chosenWs)}
-            {!nodeLink(chosenWs) &&
-              g.nodes.map((n) => (
-                <View key={n.id}>
-                  {button(
-                    `Link to idea: ${n.title}`,
-                    () =>
-                      void action(() =>
-                        paseo.workspaces.ref(chosenWs.ref).setMetadata({
-                          "ciayn.node": { project: g.mapKey!, node: n.id },
-                        }),
-                      ),
-                  )}
+                  return n ? (
+                    <View
+                      key={b}
+                      style={{ flexDirection: "row", alignItems: "center" }}
+                    >
+                      {chip(b)}
+                      <Text style={muted}>{n}</Text>
+                    </View>
+                  ) : null;
+                })}
+                <View
+                  style={{
+                    paddingHorizontal: 8,
+                    paddingVertical: 3,
+                    borderRadius: 10,
+                    backgroundColor: c.surface2,
+                  }}
+                >
+                  <Text style={muted}>
+                    {t("background")} {bg.count}
+                    {bg.waiting ? `  ${t("waiting")} ${bg.waiting}` : ""}
+                  </Text>
                 </View>
-              ))}
+              </View>
+            </View>
+            {!isSingle &&
+              button(`${t("ideas")} ${g.nodes.length - direct.size}`, () => {
+                setFilter(g.key);
+                setSelected(null);
+              })}
           </View>
         )}
-        {bg.lifted.map((a) => (
-          <View
-            key={a.ref.key}
-            style={{
-              marginLeft: 14,
-              paddingLeft: 9,
-              borderLeftWidth: 1,
-              borderColor: c.foregroundMuted,
-            }}
-          >
-            <View
-              pointerEvents="none"
+        <View
+          style={{
+            flex: isSingle ? 1 : undefined,
+            flexDirection: isSingle && !props.layout.compact ? "row" : "column",
+          }}
+        >
+          {isSingle ? (
+            <Graph
+              project={g.key}
+              onAll={() => {
+                setFilter(null);
+                setSelected(null);
+                setEditing(null);
+              }}
+              onAdd={() => edit(g)}
+              nodes={graphNodes}
+              selected={selected}
+              onSelect={(id) => setSelected(id)}
+              colors={c}
+              counts={Object.fromEntries(
+                graphNodes.map((n) => [
+                  n.id,
+                  n.id.startsWith("ws:") ||
+                  n.id.startsWith("agent:") ||
+                  n.id.startsWith("project:")
+                    ? ""
+                    : `${ideaAgents(g, n.id).length} ${t("agents")}`,
+                ]),
+              )}
+            />
+          ) : (
+            <>
+              {isSingle && (
+                <View style={{ flexDirection: "row" }}>
+                  {button(t("all"), () => {
+                    setFilter(null);
+                    setSelected(null);
+                  })}
+                  {button(t("add"), () => edit(g))}
+                </View>
+              )}
+              {roots.map((n) => ideaRow(g, n, 0, visible, hidden, isSingle))}
+              {(hidden.get(null) ?? 0) > 0 && (
+                <Text style={muted}>+{hidden.get(null)}</Text>
+              )}
+              {unattached.map((w) => wsRow(g, w))}
+            </>
+          )}
+          {isSingle && (chosen || chosenWs || editing) && (
+            <ScrollView
               style={{
-                position: "absolute",
-                left: 0,
-                top: 15,
-                width: 9,
-                borderTopWidth: 1,
+                width: props.layout.compact ? "100%" : 300,
+                flexGrow: 0,
+                flexShrink: 0,
+                maxHeight: props.layout.compact ? 300 : undefined,
+                ...(props.layout.compact
+                  ? {
+                      position: "absolute" as const,
+                      bottom: 0,
+                      left: 0,
+                      right: 0,
+                      zIndex: 20,
+                    }
+                  : {}),
+                backgroundColor: c.surface1,
+                borderLeftWidth: 1,
+                borderColor: c.border,
+              }}
+              contentContainerStyle={{ padding: 16, gap: 10 }}
+            >
+              {button(t("close"), () => {
+                setSelected(null);
+                setEditing(null);
+              })}
+              {editor}
+              {!editing && chosen && (
+                <View>
+                  <Text style={text}>{chosen.title}</Text>
+                  <Text style={muted}>{chosen.notes}</Text>
+                  {chosen.links.map((l) => (
+                    <Text key={l.url} style={muted}>
+                      {l.label}: {l.url}
+                    </Text>
+                  ))}
+                  {g.workspaces
+                    .filter((w) =>
+                      [
+                        nodeLink(w),
+                        ...forWs(w).map((a) => nodeLink(w, a)),
+                      ].some(
+                        (link) =>
+                          link?.project === g.mapKey && link.node === chosen.id,
+                      ),
+                    )
+                    .map((w) => (
+                      <View key={w.ref.key}>
+                        {wsRow(g, w, chosen.id)}
+                        {forWs(w).length === 1 &&
+                          forWs(w)
+                            .filter(
+                              (a) => a.title && a.title !== (w.title ?? w.name),
+                            )
+                            .map((a) => agentRow(a, 0, undefined, false))}
+                      </View>
+                    ))}
+                  <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
+                    {button(t("edit"), () => edit(g, chosen))}
+                    {button(t("child"), () => edit(g, undefined, chosen.id))}
+                    {button(t("sibling"), () =>
+                      edit(g, chosen, chosen.parent, true),
+                    )}
+                    {button(t("alternative"), () =>
+                      edit(g, chosen, chosen.id, true),
+                    )}
+                    {button(
+                      t("newWorkspace"),
+                      () =>
+                        void action(async () => {
+                          const p =
+                            g.projects.find(
+                              (x) => x.hostId === props.host.id,
+                            ) ?? g.projects[0];
+                          const w = await paseo.projects
+                            .ref(p.ref)
+                            .createWorkspace();
+                          try {
+                            await w.setMetadata({
+                              "ciayn.node": {
+                                project: g.mapKey!,
+                                node: chosen.id,
+                              },
+                            });
+                          } catch (error) {
+                            throw Error(
+                              `${t("linkFailed")}: ${w.id} ${String(error)}`,
+                            );
+                          }
+                        }),
+                    )}
+                  </View>
+                </View>
+              )}
+              {!editing && chosenWs && (
+                <View>
+                  <Text style={text}>{chosenWs.title ?? chosenWs.name}</Text>
+                  {wsRow(g, chosenWs)}
+                  {forWs(chosenWs)
+                    .filter(
+                      (a) =>
+                        forWs(chosenWs).length > 1 ||
+                        (a.title &&
+                          a.title !== (chosenWs.title ?? chosenWs.name)),
+                    )
+                    .map((a) =>
+                      agentRow(a, 0, undefined, forWs(chosenWs).length > 1),
+                    )}
+                  {!nodeLink(chosenWs) &&
+                    g.nodes.map((n) => (
+                      <View key={n.id}>
+                        {button(
+                          `${t("link")}: ${n.title}`,
+                          () =>
+                            void action(() =>
+                              paseo.workspaces.ref(chosenWs.ref).setMetadata({
+                                "ciayn.node": {
+                                  project: g.mapKey!,
+                                  node: n.id,
+                                },
+                              }),
+                            ),
+                        )}
+                      </View>
+                    ))}
+                </View>
+              )}
+            </ScrollView>
+          )}
+        </View>
+        {!isSingle &&
+          bg.lifted.map((a) => (
+            <View
+              key={a.ref.key}
+              style={{
+                marginLeft: 14,
+                paddingLeft: 9,
+                borderLeftWidth: 1,
                 borderColor: c.foregroundMuted,
               }}
-            />
-            {agentRow(
-              a,
-              0,
-              workspaces[a.workspace.key]?.title ??
-                workspaces[a.workspace.key]?.name,
-            )}
-          </View>
-        ))}
+            >
+              <View
+                pointerEvents="none"
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  top: 15,
+                  width: 9,
+                  borderTopWidth: 1,
+                  borderColor: c.foregroundMuted,
+                }}
+              />
+              {agentRow(
+                a,
+                0,
+                workspaces[a.workspace.key]?.title ??
+                  workspaces[a.workspace.key]?.name,
+              )}
+            </View>
+          ))}
       </View>
     );
   }
@@ -928,8 +1096,9 @@ export function MapScreen(props: PluginScreenProps) {
     <ScrollView
       style={{ backgroundColor: c.surface0, flex: 1 }}
       contentContainerStyle={{
-        padding: props.layout.compact ? 12 : 20,
-        gap: 12,
+        padding: filter ? 0 : props.layout.compact ? 12 : 20,
+        gap: filter ? 0 : 12,
+        flexGrow: 1,
       }}
     >
       {agentRefs.map((r) => (
@@ -941,80 +1110,27 @@ export function MapScreen(props: PluginScreenProps) {
       {projectRefs.map((r) => (
         <ProjectObserver key={r.key} refId={r} report={updateProject} />
       ))}
-      <Text style={{ ...text, fontSize: 20 }}>Idea map</Text>
       {result.isError && (
         <Text style={{ color: c.statusDanger }}>{String(result.error)}</Text>
       )}
       {error !== "" && <Text style={{ color: c.statusDanger }}>{error}</Text>}
       {absoluteTime !== "" && <Text style={muted}>{absoluteTime}</Text>}
-      {button("All projects", () => {
-        setFilter(null);
-        setSelected(null);
-      })}
-      {button("Refresh", () => void result.refetch())}
+      {!filter &&
+        button(t("all"), () => {
+          setFilter(null);
+          setSelected(null);
+        })}
+      {!filter && button(t("refresh"), () => void result.refetch())}
       {filter ? (
         groups.filter((g) => g.key === filter).map(projectBody)
       ) : (
         <>
           {liveGroups.map(projectBody)}
-          {button(`quiet projects ${quiet.length}`, () =>
+          {button(`${t("quiet")} ${quiet.length}`, () =>
             setShowQuiet((x) => !x),
           )}
           {showQuiet && quiet.map(projectBody)}
         </>
-      )}
-      {editing && (
-        <View
-          style={{ borderWidth: 1, borderColor: c.border, padding: 10, gap: 6 }}
-        >
-          <Text style={text}>{editing.id ? "Edit idea" : "New idea"}</Text>
-          <TextInput
-            placeholder="Title"
-            placeholderTextColor={c.foregroundMuted}
-            value={title}
-            onChangeText={setTitle}
-            style={input}
-          />
-          <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
-            {(["idea", "active", "blocked", "done", "dropped"] as const).map(
-              (s) => (
-                <View key={s}>
-                  {button((status === s ? "✓ " : "") + s, () => setStatus(s))}
-                </View>
-              ),
-            )}
-          </View>
-          <Text style={muted}>Links as JSON array of label and url</Text>
-          <TextInput
-            multiline
-            value={links}
-            onChangeText={setLinks}
-            style={input}
-          />
-          <TextInput
-            multiline
-            placeholder="Notes"
-            placeholderTextColor={c.foregroundMuted}
-            value={notes}
-            onChangeText={setNotes}
-            style={input}
-          />
-          {button(
-            "Save idea",
-            () =>
-              void action(async () => {
-                await save({
-                  ...editing,
-                  title,
-                  status,
-                  links: JSON.parse(links),
-                  notes,
-                });
-                setEditing(null);
-              }),
-          )}
-          {button("Cancel", () => setEditing(null))}
-        </View>
       )}
     </ScrollView>
   );

@@ -1,3 +1,5 @@
+import { useTranslation } from "@getpaseo/plugin/client";
+import { messages } from "./strings";
 import { Text, View } from "react-native";
 import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import type { Badge } from "./projection";
@@ -17,18 +19,19 @@ export function BadgeChip({
     Done: colors.statusSuccess,
     Idle: colors.foregroundMuted,
   };
+  const { t } = useTranslation(messages);
   const label: Record<Badge, string> = {
-    Error: "오류",
-    "Approval needed": "승인",
-    "Decision needed": "결정",
-    "Review needed": "검토",
-    Running: "실행",
-    Done: "완료",
-    Idle: "쉼",
+    Error: t("error"),
+    "Approval needed": t("approval"),
+    "Decision needed": t("decision"),
+    "Review needed": t("review"),
+    Running: t("running"),
+    Done: t("done"),
+    Idle: t("idle"),
   };
   return (
     <View
-      accessibilityLabel={value}
+      accessibilityLabel={label[value]}
       style={{ flexDirection: "row", alignItems: "center", marginRight: 6 }}
     >
       <View

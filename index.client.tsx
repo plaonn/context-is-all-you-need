@@ -3,6 +3,7 @@ import {
   type PluginSidebarItemProps,
 } from "@getpaseo/plugin/client";
 import { SidebarRow } from "@getpaseo/plugin/client/ui";
+import { messages } from "./client/strings";
 import { MapScreen, MapSettings } from "./client/map";
 function Item({ currentScreen, openScreen }: PluginSidebarItemProps) {
   return (
@@ -14,15 +15,19 @@ function Item({ currentScreen, openScreen }: PluginSidebarItemProps) {
   );
 }
 export default function contribute(client: PluginClientContext) {
-  client.addScreen({ id: "map", title: "Idea map", Component: MapScreen });
+  client.addScreen({
+    id: "map",
+    title: messages.message("map"),
+    Component: MapScreen,
+  });
   client.addSidebarHeaderItem({
     id: "map",
-    title: "Idea map",
+    title: messages.message("map"),
     Component: Item,
   });
   client.addSettingsScreen({
     id: "settings",
-    title: "Idea map",
+    title: messages.message("map"),
     icon: "Network",
     Component: MapSettings,
   });

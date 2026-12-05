@@ -84,7 +84,7 @@ export function fitCenter(
   width: number,
   height: number,
 ) {
-  const x = Math.max(180, ...points.map((p) => Math.abs(p.x - center.x) + 100)),
+  const x = Math.max(180, ...points.map((p) => Math.abs(p.x - center.x) + 120)),
     y = Math.max(110, ...points.map((p) => Math.abs(p.y - center.y) + 90));
   const scale = Math.max(
     0.2,
