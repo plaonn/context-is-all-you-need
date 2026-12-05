@@ -177,6 +177,11 @@ usually runs several projects at once.
 
 - A force-directed graph of one project: idea nodes, linked workspaces and their
   agents. The user can drag nodes and pan and zoom.
+- The project is the main node: pinned at the center, drawn larger than any
+  other node, and showing the project's badge and counts. Ideas sit on the first
+  ring around it, workspaces further out and agents at the edge, so edges run
+  outward and rarely cross.
+- A dragged node stays where it is dropped for the rest of the app session.
 - Workspaces linked to no idea are drawn with dashed edges to the project and
   pushed to the outside of the graph, so the idea structure stays in front.
 - Positions are not stored in the map repository. Within one app session the
