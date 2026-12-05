@@ -15,8 +15,22 @@ test("open hook supplies map tools and report writes caller metadata", async () 
     },
   };
   contribute(server as never);
-  const request = { background: false, tools: [], appendSystemPrompt: [] };
-  const out = await hooks.get("agent.open.before")!({ request });
+  const request = {
+    background: false,
+    workspaceId: "workspace-1",
+    tools: [],
+    appendSystemPrompt: [],
+  };
+  const out = await hooks.get("agent.open.before")!(
+    { request },
+    {
+      paseo: {
+        workspaces: {
+          ref: () => ({ refresh: async () => ({ background: false }) }),
+        },
+      },
+    },
+  );
   assert.deepEqual(
     out.tools.map((t: { name: string }) => t.name),
     [
@@ -86,9 +100,23 @@ test("attach and proposal write workspace metadata, never agent metadata", async
         return () => {};
       },
     } as never);
-    const out = await hooks.get("agent.open.before")!({
-      request: { background: false, tools: [], appendSystemPrompt: [] },
-    });
+    const out = await hooks.get("agent.open.before")!(
+      {
+        request: {
+          background: false,
+          workspaceId: "workspace-1",
+          tools: [],
+          appendSystemPrompt: [],
+        },
+      },
+      {
+        paseo: {
+          workspaces: {
+            ref: () => ({ refresh: async () => ({ background: false }) }),
+          },
+        },
+      },
+    );
     const ctx = {
       agent: { id: "agent-1", workspaceId: "workspace-1" },
       paseo: {
@@ -142,6 +170,15 @@ test("open hook leaves tools out of background agents and background workspaces"
     appendSystemPrompt: [],
   });
   assert.equal(await open({ request: request(null, true) }), undefined);
+  assert.equal(await open({ request: request(null) }), undefined);
+  assert.equal(
+    await open(
+      { request: request("workspace-1") },
+      context(async () => ({})),
+    ),
+    undefined,
+  );
+  assert.equal(await open({ request: request("workspace-1") }), undefined);
   assert.equal(
     await open(
       { request: request("workspace-1") },
@@ -170,4 +207,23 @@ test("open hook leaves tools out of background agents and background workspaces"
     context(async () => ({ background: false })),
   );
   assert.equal(regular.tools.length, 7);
+  const existing = {
+    background: false,
+    workspaceId: "workspace-1",
+    tools: [{ name: "other" }],
+    appendSystemPrompt: ["existing"],
+  };
+  const unchanged = await open(
+    { request: existing },
+    context(async () => ({ background: true })),
+  );
+  assert.equal(unchanged, undefined);
+  assert.deepEqual(existing.tools, [{ name: "other" }]);
+  assert.deepEqual(existing.appendSystemPrompt, ["existing"]);
+  const attached = await open(
+    { request: existing },
+    context(async () => ({ background: false })),
+  );
+  assert.equal(attached.tools[0].name, "other");
+  assert.equal(attached.appendSystemPrompt[0], "existing");
 });

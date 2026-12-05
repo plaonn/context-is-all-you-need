@@ -207,12 +207,12 @@ export default function contribute(server: PluginServerContext) {
     paseo: PluginHookContext["paseo"] | undefined,
   ) {
     if (request.background) return true;
-    if (!request.workspaceId) return false;
+    if (!request.workspaceId) return true;
     try {
       const workspace = await paseo!.workspaces
         .ref(request.workspaceId)
         .refresh();
-      return !workspace || workspace.background === true;
+      return !workspace || workspace.background !== false;
     } catch (error) {
       console.warn(
         "ciayn: workspace unavailable",

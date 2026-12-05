@@ -294,7 +294,8 @@ plugin server, which edits the files and commits locally.
 
 Background agents and agents in a background workspace are automation and get
 no tools or instructions: nobody answers a tool prompt there. If the workspace
-cannot be read, the tools are left out.
+cannot be read, its background flag is missing, or no workspace is identified,
+the tools are left out.
 
 | Tool | Effect |
 | --- | --- |
