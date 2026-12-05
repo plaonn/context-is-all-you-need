@@ -214,7 +214,7 @@ Each row shows one badge, the most urgent that applies:
 | Error | agent `status` is `error` |
 | Approval needed | `attentionReason` is `permission` |
 | Decision needed | summary `state` is `needs-decision` |
-| Review needed | summary `state` is `needs-review`, or the turn ended (`finished`) without a self report |
+| Review needed | summary `state` is `needs-review`, or the turn ended (`finished`) without a self report. In a background workspace only a self report counts, because automation ends turns without waiting for the user. |
 | Running | `status` is `running` |
 | Done | summary `state` is `done` |
 | Idle | none of the above |
