@@ -182,12 +182,63 @@ usually runs several projects at once.
 - Positions are not stored in the map repository. Within one app session the
   layout restarts from the previous positions so it does not jump on refresh.
 - Selecting an idea node shows its workspaces, agents and summary lines, and
-  offers: edit, add child idea, branch (copy as a sibling idea to explore an
-  alternative), and **New workspace**. New workspace creates a Paseo workspace
+  offers: edit, add child idea, branch (either copy it as a sibling idea, or add
+  an alternative under it), and **New workspace**. New workspace creates a Paseo workspace
   in this project with `ciayn.node` set, so it is linked from the start.
 - Selecting an unlinked workspace offers **Link to idea**.
 - Done and dropped ideas are dimmed or folded.
 - On compact layouts (phones) the view falls back to a collapsible list.
+
+### What is shown
+
+Both views use the same rules and the same rows for workspaces and agents. They
+differ only in layout (tree or graph) and scope (the multi-project view keeps
+the live part only).
+
+- Archived workspaces and agents are hidden.
+- **Background workspaces** (Paseo `background`) hold automation and are folded
+  into one count per project ("background 23 (waiting 1)"). A background agent
+  that waits for the user or failed is lifted out and shown. A background agent
+  whose parent agent is in a regular workspace is folded under that parent.
+- Child agents fold under their parent with a count and their most urgent state.
+- Agents idle for more than 3 days are dimmed.
+- Projects with nothing live fold into "quiet projects N" at the bottom of the
+  multi-project view.
+
+### Status badge
+
+Each row shows one badge, the most urgent that applies:
+
+| Badge | Condition |
+| --- | --- |
+| Error | agent `status` is `error` |
+| Approval needed | `attentionReason` is `permission` |
+| Decision needed | summary `state` is `needs-decision` |
+| Review needed | summary `state` is `needs-review`, or the turn ended (`finished`) without a self report |
+| Running | `status` is `running` |
+| Done | summary `state` is `done` |
+| Idle | none of the above |
+
+### Rows
+
+- **Agent:** badge, title (one line), summary (up to 2 lines), relative time of
+  last activity (absolute on long press), and folded child count with the most
+  urgent child state. Not shown: provider, model, thinking, mode, path, raw
+  Paseo status text.
+- **Summary text:** a self report is shown as is. The tail fallback takes the
+  last paragraph of the last assistant message, removes code blocks and JSON,
+  and cuts it to 140 characters. If nothing readable remains, the line stays
+  empty (no "No summary" text).
+- **Workspace:** badge (most urgent agent), Paseo title, relative time, counts
+  per state when it has more than one agent, and the summary of its most urgent
+  agent (newest on ties). Expanding shows its agent rows. Not shown: branch,
+  isolation, path.
+- **Idea node:** status tag, title, link count, rolled-up counts of the
+  workspaces and agents below and of child ideas, and the summary of the most
+  urgent agent below. Notes and links appear when the node is selected.
+- **Project (multi-project view):** name (with the host name for a project seen
+  only on another host), counts per state, ideas without a live workspace
+  ("ideas 4"), and the background count.
 
 ### Shared rules
 
