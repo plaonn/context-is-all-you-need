@@ -1,3 +1,4 @@
+import { fit, separate, type Point } from "./physics";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   PanResponder,
@@ -8,8 +9,8 @@ import {
 } from "react-native";
 import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import type { TreeNode } from "./view-model";
-type Point = { x: number; y: number; vx: number; vy: number };
-type GraphNode = TreeNode & { status: string; detail?: string };
+import type { Badge } from "./projection";
+type GraphNode = TreeNode & { status: string; detail?: string; badge?: Badge };
 const sessions = new Map<string, Record<string, Point>>();
 export function Graph({
   project,
@@ -38,6 +39,8 @@ export function Graph({
   offsetRef.current = offset;
   const start = useRef({ x: 0, y: 0 });
   const [heat, setHeat] = useState(0);
+  const [settled, setSettled] = useState(0);
+  const autoFit = useRef(!sessions.has(project));
   const selectRef = useRef(onSelect);
   selectRef.current = onSelect;
   useEffect(() => {
@@ -49,11 +52,15 @@ export function Graph({
             x:
               350 +
               Math.cos(i * 2.4) *
-                (n.status === "unlinked workspace" ? 400 : Math.sqrt(i) * 35),
+                (n.status === "unlinked workspace"
+                  ? 400
+                  : 180 + Math.sqrt(i) * 65),
             y:
               260 +
               Math.sin(i * 2.4) *
-                (n.status === "unlinked workspace" ? 400 : Math.sqrt(i) * 35),
+                (n.status === "unlinked workspace"
+                  ? 400
+                  : 180 + Math.sqrt(i) * 65),
             vx: 0,
             vy: 0,
           };
@@ -81,7 +88,11 @@ export function Graph({
       handle: ReturnType<typeof setTimeout>;
     let cancelled = false;
     const tick = () => {
-      if (cancelled || alpha < 0.025) return;
+      if (cancelled) return;
+      if (alpha < 0.025) {
+        setSettled((n) => n + 1);
+        return;
+      }
       setPositions((old) => {
         const next = Object.fromEntries(
           Object.entries(old).map(([k, v]) => [k, { ...v }]),
@@ -99,6 +110,7 @@ export function Graph({
             a.vy += dy * f;
             b.vx -= dx * f;
             b.vy -= dy * f;
+            separate(a, b, alpha);
           }
         }
         for (const n of nodes) {
@@ -108,7 +120,7 @@ export function Graph({
             const dx = b.x - a.x,
               dy = b.y - a.y,
               d = Math.max(1, Math.hypot(dx, dy)),
-              f = ((d - 130) * 0.007 * alpha) / d;
+              f = ((d - 240) * 0.007 * alpha) / d;
             a.vx += dx * f;
             a.vy += dy * f;
             b.vx -= dx * f;
@@ -133,11 +145,19 @@ export function Graph({
       clearTimeout(handle);
     };
   }, [heat, project, nodes.map((n) => n.id + ":" + n.parent).join("|")]);
+  useEffect(() => {
+    if (!settled || !autoFit.current || selected) return;
+    const frame = fit(Object.values(positions), size.width, size.height);
+    autoFit.current = false;
+    setScale(frame.scale);
+    setOffset({ x: frame.x, y: frame.y });
+  }, [settled, selected, size.width, size.height]);
   const pan = useMemo(
     () =>
       PanResponder.create({
         onMoveShouldSetPanResponder: () => true,
         onPanResponderGrant: () => {
+          autoFit.current = false;
           start.current = offsetRef.current;
         },
         onPanResponderMove: (_, g) =>
@@ -159,13 +179,19 @@ export function Graph({
       <View style={{ flexDirection: "row", gap: 15, padding: 8, zIndex: 5 }}>
         <Pressable
           accessibilityRole="button"
-          onPress={() => setScale((s) => Math.min(2, s * 1.25))}
+          onPress={() => {
+            autoFit.current = false;
+            setScale((s) => Math.min(2, s * 1.25));
+          }}
         >
           <Text style={{ color: colors.foreground }}>Zoom in</Text>
         </Pressable>
         <Pressable
           accessibilityRole="button"
-          onPress={() => setScale((s) => Math.max(0.3, s / 1.25))}
+          onPress={() => {
+            autoFit.current = false;
+            setScale((s) => Math.max(0.3, s / 1.25));
+          }}
         >
           <Text style={{ color: colors.foreground }}>Zoom out</Text>
         </Pressable>
@@ -200,9 +226,9 @@ export function Graph({
                     ? {
                         borderTopWidth: 1,
                         borderStyle: "dashed" as const,
-                        borderColor: colors.border,
+                        borderColor: colors.foregroundMuted,
                       }
-                    : { backgroundColor: colors.border }),
+                    : { backgroundColor: colors.foregroundMuted }),
                   transformOrigin: "0 0",
                   transform: [{ rotate: `${Math.atan2(dy, dx)}rad` }],
                 }}
@@ -219,7 +245,10 @@ export function Graph({
                   scaleRef={scaleRef}
                   setPositions={setPositions}
                   onSelect={() => selectRef.current(n.id)}
-                  reheat={() => setHeat((h) => h + 1)}
+                  reheat={() => {
+                    autoFit.current = false;
+                    setHeat((h) => h + 1);
+                  }}
                   selected={selected === n.id}
                   colors={colors}
                   counts={counts[n.id] ?? ""}
@@ -308,18 +337,51 @@ function GraphItem({
         opacity: ["done", "dropped"].includes(node.status) ? 0.45 : 1,
       }}
     >
-      <Text
-        selectable={false}
-        numberOfLines={2}
-        style={{ color: colors.foreground, fontSize: 12 }}
-      >
-        {node.title}
-      </Text>
+      <View style={{ flexDirection: "row", alignItems: "center" }}>
+        {node.badge && (
+          <View
+            accessibilityLabel={node.badge}
+            accessibilityRole="image"
+            style={{
+              width: 8,
+              height: 8,
+              borderRadius: 3,
+              marginRight: 4,
+              backgroundColor:
+                node.badge === "Error"
+                  ? colors.statusDanger
+                  : node.badge === "Approval needed" ||
+                      node.badge === "Decision needed" ||
+                      node.badge === "Review needed"
+                    ? colors.statusWarning
+                    : node.badge === "Running"
+                      ? colors.accent
+                      : node.badge === "Done"
+                        ? colors.statusSuccess
+                        : colors.foregroundMuted,
+            }}
+          />
+        )}
+        <Text
+          selectable={false}
+          numberOfLines={2}
+          style={{ color: colors.foreground, fontSize: 12, flex: 1 }}
+        >
+          {node.title}
+        </Text>
+      </View>
       <Text
         selectable={false}
         style={{ color: colors.foregroundMuted, fontSize: 10 }}
       >
-        {node.status} {counts}
+        {node.badge
+          ? node.status === "unlinked workspace"
+            ? "unlinked workspace"
+            : node.status === "workspace"
+              ? "workspace"
+              : "agent"
+          : node.status}{" "}
+        {counts}
       </Text>
       {node.detail ? (
         <Text

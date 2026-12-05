@@ -124,7 +124,7 @@ test("tail removes fenced code and JSON, keeps readable last paragraph and limit
     "",
   );
   assert.equal(
-    tailSummary(item("x".repeat(200)), "t", "idle", null)?.line.length,
+    tailSummary(item("X".repeat(200)), "t", "idle", null)?.line.length,
     140,
   );
 });
@@ -140,4 +140,45 @@ test("live idea paths keep only ancestors and fold sibling branches", () => {
   assert.deepEqual([...result.visible].sort(), ["live", "root"]);
   assert.equal(result.hidden.get("root"), 1);
   assert.equal(result.hidden.get("live"), 1);
+});
+
+test("background finished does not require review without a self report", () => {
+  const base = agent({
+    attentionReason: "finished",
+    metadata: { "ciayn.summary": { state: "needs-review", source: "tail" } },
+  });
+  assert.equal(badge(base, true), "Idle");
+  assert.equal(badge(base, false), "Review needed");
+  assert.equal(
+    badge(
+      agent({
+        metadata: {
+          "ciayn.summary": { state: "needs-review", source: "self" },
+        },
+      }),
+      true,
+    ),
+    "Review needed",
+  );
+  assert.equal(
+    badge(agent({ attentionReason: "permission" }), true),
+    "Approval needed",
+  );
+  assert.equal(badge(agent({ status: "error" }), true), "Error");
+});
+test("discard malformed tail fragments observed in real rows", () => {
+  for (const text of [
+    "ploy.enabled and candidate/review enabled toggles…",
+    "atomic replace). It never stores `error.output`…",
+    "closes). One side effect: a bold-only line such as `**Note**`…",
+  ])
+    assert.equal(
+      tailSummary(
+        [{ turnId: "t", item: { type: "assistant_message", text } }],
+        "t",
+        "idle",
+        null,
+      )?.line,
+      "",
+    );
 });

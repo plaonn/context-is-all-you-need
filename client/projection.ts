@@ -26,24 +26,30 @@ export const object = (v: unknown): Record<string, unknown> =>
     : {};
 export function badge(
   a: Pick<Agent, "status" | "attentionReason" | "metadata">,
+  background = false,
 ): Badge {
   const s = object(a.metadata["ciayn.summary"]);
   if (a.status === "error") return "Error";
   if (a.attentionReason === "permission") return "Approval needed";
-  if (s.state === "needs-decision") return "Decision needed";
+  if (s.state === "needs-decision" && (!background || s.source === "self"))
+    return "Decision needed";
   if (
-    s.state === "needs-review" ||
-    (a.attentionReason === "finished" && s.source !== "self")
+    (s.state === "needs-review" && (!background || s.source === "self")) ||
+    (!background && a.attentionReason === "finished" && s.source !== "self")
   )
     return "Review needed";
   if (a.status === "running") return "Running";
   if (s.state === "done") return "Done";
   return "Idle";
 }
-export function urgent(agents: Agent[]) {
+export function urgent(
+  agents: Agent[],
+  isBackground: (a: Agent) => boolean = () => false,
+) {
   return [...agents].sort(
     (a, b) =>
-      badgeOrder.indexOf(badge(a)) - badgeOrder.indexOf(badge(b)) ||
+      badgeOrder.indexOf(badge(a, isBackground(a))) -
+        badgeOrder.indexOf(badge(b, isBackground(b))) ||
       b.lastActivityAt.localeCompare(a.lastActivityAt),
   )[0];
 }
@@ -88,7 +94,7 @@ export function backgroundGroups(workspaces: Workspace[], agents: Agent[]) {
       backgrounds.some((w) => w.ref.key === a.workspace.key) &&
       !attached.has(a.ref.key) &&
       ["Error", "Approval needed", "Decision needed", "Review needed"].includes(
-        badge(a),
+        badge(a, true),
       ),
   );
   return { count: backgrounds.length, lifted, attached };

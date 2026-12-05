@@ -14,7 +14,7 @@ export function cleanTail(text: string): string {
       return !/^[\[{][\s\S]*[\]}]$/.test(p);
     }
   });
-  return (readable.at(-1) ?? "")
+  const candidate = (readable.at(-1) ?? "")
     .replace(/\{[^{}]*\}|\[[^\[\]]*\]/g, (fragment) => {
       try {
         JSON.parse(fragment);
@@ -24,8 +24,16 @@ export function cleanTail(text: string): string {
       }
     })
     .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 140);
+    .trim();
+  // A truncated transcript tail often begins in the middle of an English word.
+  if (
+    !/^[A-Z0-9가-힣]/u.test(candidate) ||
+    /[`{}[\]<>;=\\]|\)\s*\./.test(candidate)
+  )
+    return "";
+  const codeChars = candidate.match(/[{}[\]<>`~|=;\\]/g)?.length ?? 0;
+  if (codeChars / Math.max(candidate.length, 1) > 0.08) return "";
+  return candidate.slice(0, 140);
 }
 export function summaryLine(value: unknown): string {
   if (!value || typeof value !== "object" || Array.isArray(value)) return "";

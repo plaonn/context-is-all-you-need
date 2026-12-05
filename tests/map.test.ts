@@ -52,14 +52,14 @@ test("remote normalization and ambiguous matching", () => {
 test("summary uses the last assistant message of the requested turn", () => {
   const x = tailSummary(
     [
-      { turnId: "a", item: { type: "assistant_message", text: "hello" } },
+      { turnId: "a", item: { type: "assistant_message", text: "Hello" } },
       { turnId: "b", item: { type: "assistant_message", text: "other" } },
     ],
     "a",
     "idle",
     "finished",
   );
-  assert.equal(x?.line, "hello");
+  assert.equal(x?.line, "Hello");
   assert.equal(x?.state, "needs-review");
   assert.equal(tailSummary([], "a", "idle", null), null);
 });

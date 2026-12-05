@@ -1,14 +1,15 @@
 import { summaryLine } from "../shared/summary-text";
 import { Graph } from "./graph";
 import {
-  badge,
+  badge as baseBadge,
   badgeOrder,
-  urgent,
+  urgent as baseUrgent,
   nodeLink,
   backgroundGroups,
   projectIdentity,
   relativeTime,
   liveIdeaPaths,
+  type Badge,
 } from "./projection";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
@@ -221,6 +222,10 @@ export function MapScreen(props: PluginScreenProps) {
     [notes, setNotes] = useState(""),
     [links, setLinks] = useState("[]"),
     [status, setStatus] = useState<Node["status"]>("idea");
+  const badge = (a: Agent) =>
+    baseBadge(a, !!workspaces[a.workspace.key]?.background);
+  const urgent = (items: Agent[]) =>
+    baseUrgent(items, (a) => !!workspaces[a.workspace.key]?.background);
   const list = Object.values(agents),
     allWs = Object.values(workspaces);
   const groups: Group[] = [];
@@ -301,7 +306,36 @@ export function MapScreen(props: PluginScreenProps) {
       <Text style={text}>{label}</Text>
     </Pressable>
   );
-  function agentRow(a: Agent, depth = 0): React.ReactNode {
+  function chip(value: Badge) {
+    const color: Record<Badge, string> = {
+      Error: c.statusDanger,
+      "Approval needed": c.statusWarning,
+      "Decision needed": c.statusWarning,
+      "Review needed": c.statusWarning,
+      Running: c.accent,
+      Done: c.statusSuccess,
+      Idle: c.foregroundMuted,
+    };
+    return (
+      <View
+        accessibilityLabel={value}
+        accessibilityRole="image"
+        style={{
+          width: 9,
+          height: 9,
+          borderRadius: 3,
+          backgroundColor: color[value],
+          marginRight: 6,
+          alignSelf: "center",
+        }}
+      />
+    );
+  }
+  function agentRow(
+    a: Agent,
+    depth = 0,
+    workspaceName?: string,
+  ): React.ReactNode {
     const children = list.filter((x) => x.parentAgent?.key === a.ref.key);
     const descendants: Agent[] = [];
     const visited = new Set([a.ref.key]);
@@ -340,9 +374,13 @@ export function MapScreen(props: PluginScreenProps) {
             setAbsoluteTime(new Date(a.lastActivityAt).toLocaleString())
           }
         >
-          <Text numberOfLines={1} style={text}>
-            {badge(a)} · {a.title ?? "Agent"} · {relativeTime(a.lastActivityAt)}
-          </Text>
+          <View style={{ flexDirection: "row", alignItems: "center" }}>
+            {chip(badge(a))}
+            <Text numberOfLines={1} style={{ ...text, flex: 1 }}>
+              {workspaceName ? `${workspaceName} · ` : ""}
+              {a.title ?? "Agent"} · {relativeTime(a.lastActivityAt)}
+            </Text>
+          </View>
           <Text numberOfLines={2} style={muted}>
             {summaryLine(summary)}
           </Text>
@@ -375,13 +413,25 @@ export function MapScreen(props: PluginScreenProps) {
       <View
         key={w.ref.key}
         style={{
-          marginLeft: 12,
+          marginLeft: 14,
           borderLeftWidth: 1,
           borderStyle: nodeLink(w) ? "solid" : "dashed",
-          borderColor: c.border,
+          borderColor: c.foregroundMuted,
           paddingLeft: 8,
         }}
       >
+        <View
+          pointerEvents="none"
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 15,
+            width: 8,
+            borderTopWidth: 1,
+            borderStyle: nodeLink(w) ? "solid" : "dashed",
+            borderColor: c.foregroundMuted,
+          }}
+        />
         <Pressable
           accessibilityRole="button"
           onPress={() => {
@@ -391,19 +441,22 @@ export function MapScreen(props: PluginScreenProps) {
             } else setCollapsed((s) => ({ ...s, [key]: s[key] === false }));
           }}
         >
-          <Text style={text}>
-            {first ? badge(first) : "Idle"} · {w.title ?? w.name} ·{" "}
-            {relativeTime(first?.lastActivityAt ?? w.lastPromptAt)}{" "}
-            {a.length > 1
-              ? badgeOrder
-                  .map((b) => {
-                    const n = a.filter((x) => badge(x) === b).length;
-                    return n ? `${b} ${n}` : "";
-                  })
-                  .filter(Boolean)
-                  .join(" / ")
-              : ""}
-          </Text>
+          <View style={{ flexDirection: "row", alignItems: "center" }}>
+            {chip(first ? badge(first) : "Idle")}
+            <Text style={{ ...text, flex: 1 }}>
+              {w.title ?? w.name} ·{" "}
+              {relativeTime(first?.lastActivityAt ?? w.lastPromptAt)}{" "}
+              {a.length > 1
+                ? badgeOrder
+                    .map((b) => {
+                      const n = a.filter((x) => badge(x) === b).length;
+                      return n ? `${b} ${n}` : "";
+                    })
+                    .filter(Boolean)
+                    .join(" / ")
+                : ""}
+            </Text>
+          </View>
           <Text style={muted} numberOfLines={2}>
             {summaryLine(first?.metadata["ciayn.summary"])}
           </Text>
@@ -518,13 +571,25 @@ export function MapScreen(props: PluginScreenProps) {
       <View
         key={n.id}
         style={{
-          marginLeft: depth * 14,
+          marginLeft: 14,
           padding: 4,
-          borderLeftWidth: depth ? 1 : 0,
-          borderColor: c.border,
+          paddingLeft: 10,
+          borderLeftWidth: 1,
+          borderColor: c.foregroundMuted,
           opacity: ["done", "dropped"].includes(n.status) ? 0.5 : 1,
         }}
       >
+        <View
+          pointerEvents="none"
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 15,
+            width: 9,
+            borderTopWidth: 1,
+            borderColor: c.foregroundMuted,
+          }}
+        />
         <Pressable
           accessibilityRole="button"
           onPress={() => {
@@ -607,7 +672,13 @@ export function MapScreen(props: PluginScreenProps) {
         ),
     );
     const chosen = g.nodes.find((n) => n.id === selected);
-    const chosenWs = ws.find((w) => "ws:" + w.ref.key === selected);
+    const graphWs = g.workspaces.filter(
+      (w) =>
+        !w.background ||
+        (nodeLink(w)?.project === g.mapKey &&
+          g.nodes.some((n) => n.id === nodeLink(w)?.node)),
+    );
+    const chosenWs = graphWs.find((w) => "ws:" + w.ref.key === selected);
     const projectRoot = "project:" + g.key;
     const graphNodes = [
       { id: projectRoot, title: g.title, parent: null, status: "project" },
@@ -617,13 +688,16 @@ export function MapScreen(props: PluginScreenProps) {
         parent: n.parent ?? projectRoot,
         status: n.status,
       })),
-      ...ws.map((w) => {
+      ...graphWs.map((w) => {
         const link = nodeLink(w);
         const linked =
           link?.project === g.mapKey && g.nodes.some((n) => n.id === link.node);
         return {
           id: "ws:" + w.ref.key,
-          title: `${urgent(forWs(w)) ? badge(urgent(forWs(w))!) : "Idle"} · ${w.title ?? w.name} · ${relativeTime(urgent(forWs(w))?.lastActivityAt ?? w.lastPromptAt)}`,
+          title: `${w.title ?? w.name} · ${relativeTime(urgent(forWs(w))?.lastActivityAt ?? w.lastPromptAt)}`,
+          badge: urgent(forWs(w))
+            ? badge(urgent(forWs(w))!)
+            : ("Idle" as const),
           detail: [
             forWs(w).length > 1
               ? badgeOrder
@@ -642,45 +716,66 @@ export function MapScreen(props: PluginScreenProps) {
           status: linked ? "workspace" : "unlinked workspace",
         };
       }),
-      ...ws.flatMap((w) =>
-        forWs(w)
-          .filter(
-            (a) =>
-              !a.parentAgent ||
-              !list.some((p) => p.ref.key === a.parentAgent?.key),
-          )
-          .map((a) => ({
-            id: "agent:" + a.ref.key,
-            title: `${badge(a)} · ${a.title ?? "Agent"} · ${relativeTime(a.lastActivityAt)}`,
-            detail: summaryLine(a.metadata["ciayn.summary"]),
-            parent:
-              nodeLink(w, a)?.node !== nodeLink(w)?.node &&
-              nodeLink(w, a)?.project === g.mapKey
+      ...graphWs.flatMap((w) =>
+        forWs(w).map((a) => ({
+          id: "agent:" + a.ref.key,
+          title: `${a.title ?? "Agent"} · ${relativeTime(a.lastActivityAt)}`,
+          badge: badge(a),
+          detail: summaryLine(a.metadata["ciayn.summary"]),
+          parent:
+            a.parentAgent &&
+            list.some(
+              (p) =>
+                p.ref.key === a.parentAgent?.key &&
+                graphWs.some((w) => w.ref.key === p.workspace.key),
+            )
+              ? "agent:" + a.parentAgent.key
+              : nodeLink(w, a)?.node !== nodeLink(w)?.node &&
+                  nodeLink(w, a)?.project === g.mapKey
                 ? nodeLink(w, a)!.node
                 : "ws:" + w.ref.key,
-            status: badge(a),
-          })),
+          status: badge(a),
+        })),
       ),
     ];
     const first = urgent(visibleAgents(g));
     return (
       <View key={g.key} style={{ gap: 5 }}>
         <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-          <Text style={{ ...text, fontWeight: "600", fontSize: 16 }}>
-            {g.title}
-            {g.projects.every((p) => p.hostId !== props.host.id)
-              ? ` (${g.projects[0].hostId})`
-              : ""}{" "}
-            · {first ? badge(first) : "Idle"} ·{" "}
-            {badgeOrder
-              .map((b) => {
-                const n = visibleAgents(g).filter((a) => badge(a) === b).length;
-                return n ? `${b} ${n}` : "";
-              })
-              .filter(Boolean)
-              .join(" / ")}{" "}
-            · background {bg.count} (waiting {bg.waiting})
-          </Text>
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              flex: 1,
+            }}
+          >
+            {chip(first ? badge(first) : "Idle")}
+            <Text
+              style={{
+                ...text,
+                fontWeight: "600",
+                fontSize: 16,
+                flexShrink: 1,
+              }}
+            >
+              {g.title}
+              {g.projects.every((p) => p.hostId !== props.host.id)
+                ? ` (${g.projects[0].hostId})`
+                : ""}{" "}
+              ·{" "}
+              {badgeOrder
+                .map((b) => {
+                  const n = visibleAgents(g).filter(
+                    (a) => badge(a) === b,
+                  ).length;
+                  return n ? `${b} ${n}` : "";
+                })
+                .filter(Boolean)
+                .join(" / ")}{" "}
+              · background {bg.count}
+              {bg.waiting ? ` (waiting ${bg.waiting})` : ""}
+            </Text>
+          </View>
           {!isSingle &&
             button(`ideas ${g.nodes.length - direct.size}`, () => {
               setFilter(g.key);
@@ -787,7 +882,35 @@ export function MapScreen(props: PluginScreenProps) {
               ))}
           </View>
         )}
-        {bg.lifted.map((a) => agentRow(a))}
+        {bg.lifted.map((a) => (
+          <View
+            key={a.ref.key}
+            style={{
+              marginLeft: 14,
+              paddingLeft: 9,
+              borderLeftWidth: 1,
+              borderColor: c.foregroundMuted,
+            }}
+          >
+            <View
+              pointerEvents="none"
+              style={{
+                position: "absolute",
+                left: 0,
+                top: 15,
+                width: 9,
+                borderTopWidth: 1,
+                borderColor: c.foregroundMuted,
+              }}
+            />
+            {agentRow(
+              a,
+              0,
+              workspaces[a.workspace.key]?.title ??
+                workspaces[a.workspace.key]?.name,
+            )}
+          </View>
+        ))}
       </View>
     );
   }
