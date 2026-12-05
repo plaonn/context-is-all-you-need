@@ -194,6 +194,32 @@ usually runs several projects at once.
 - Done and dropped ideas are dimmed or folded.
 - On compact layouts (phones) the view falls back to a collapsible list.
 
+### Visual language
+
+The single-project view reads like a mind map, not a set of cards.
+
+- **Central topic:** the project, a large rounded shape at the center.
+- **Branches:** each top-level idea starts a branch with its own color, taken
+  from the theme. Everything under that idea uses the branch color. Edges are
+  curved and get thinner away from the center.
+- **Idea nodes** are short labels on their branch, without a box. Status shows
+  only as a small tag when it is not `active`.
+- **Work nodes** (a workspace, or a workspace and its single agent shown as one)
+  are small pills: a status dot and the title. A workspace with several agents
+  shows one dot per agent.
+- **No summary text inside the graph.** Selecting a node opens a detail panel
+  (beside the graph on wide layouts, a bottom sheet on compact ones) with the
+  summary, agents, links and actions. The most urgent nodes get a halo so they
+  stand out without text.
+- **Screen layout:** the graph fills the screen. Controls are a small floating
+  icon toolbar (all projects, add idea, zoom in, zoom out, fit). No list under
+  the graph.
+- **No repetition:** a workspace with one agent is one node and one row,
+  titled with the workspace title (the agent title appears only in the detail
+  panel when it differs).
+- **Words:** UI text follows the app language (Korean and English in the MVP).
+  Rows and headers use badges and counts, not sentences joined with dots.
+
 ### What is shown
 
 Both views use the same rules and the same rows for workspaces and agents. They
