@@ -203,8 +203,9 @@ the live part only).
 - Archived workspaces and agents are hidden.
 - **Background workspaces** (Paseo `background`) hold automation and are folded
   into one count per project ("background 23 (waiting 1)"). A background agent
-  that waits for the user or failed is lifted out and shown. A background agent
-  whose parent agent is in a regular workspace is folded under that parent.
+  that waits for the user or failed is lifted out and shown, even when its
+  parent is in a regular workspace. Other background children of regular agents
+  are folded under their parent.
 - Child agents fold under their parent with a count and their most urgent state.
 - Agents idle for more than 3 days are dimmed.
 - Projects with nothing live fold into "quiet projects N" at the bottom of the

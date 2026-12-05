@@ -21,7 +21,13 @@ const agent = (v: Record<string, unknown> = {}) =>
     ...v,
   }) as any;
 const ws = (v: Record<string, unknown> = {}) =>
-  ({ ref: { key: "w" }, background: false, metadata: {}, ...v }) as any;
+  ({
+    ref: { key: "w" },
+    project: { key: "project" },
+    background: false,
+    metadata: {},
+    ...v,
+  }) as any;
 test("badge order preserves errors and report semantics", () => {
   assert.equal(
     badge(agent({ status: "error", attentionReason: "permission" })),
@@ -102,7 +108,7 @@ test("background folds routine work, lifts urgent work, keeps children under reg
   assert.equal(result.count, 1);
   assert.deepEqual(
     result.lifted.map((a) => a.ref.key),
-    ["wait"],
+    ["child", "wait"],
   );
   assert.equal(result.attached.has("child"), true);
 });
@@ -181,4 +187,25 @@ test("discard malformed tail fragments observed in real rows", () => {
       )?.line,
       "",
     );
+});
+
+test("urgent background child from another project is lifted in its own project", () => {
+  const regular = ws({ ref: { key: "w" }, project: { key: "p1" } }),
+    background = ws({
+      ref: { key: "bg" },
+      background: true,
+      project: { key: "p2" },
+    });
+  const parent = agent(),
+    child = agent({
+      ref: { key: "child" },
+      workspace: { key: "bg" },
+      parentAgent: { key: "a" },
+      metadata: { "ciayn.summary": { state: "needs-review", source: "self" } },
+    });
+  const r = backgroundGroups([regular, background], [parent, child]);
+  assert.deepEqual(
+    r.lifted.map((a) => a.ref.key),
+    ["child"],
+  );
 });

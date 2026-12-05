@@ -86,13 +86,19 @@ export function backgroundGroups(workspaces: Workspace[], agents: Agent[]) {
   const backgrounds = workspaces.filter((w) => w.background);
   const attached = new Set(
     agents
-      .filter((a) => a.parentAgent && normalAgents.has(a.parentAgent.key))
+      .filter((a) => {
+        if (!a.parentAgent || !normalAgents.has(a.parentAgent.key))
+          return false;
+        const parent = agents.find((x) => x.ref.key === a.parentAgent?.key);
+        const aw = workspaces.find((w) => w.ref.key === a.workspace.key),
+          pw = workspaces.find((w) => w.ref.key === parent?.workspace.key);
+        return !!aw && !!pw && aw.project.key === pw.project.key;
+      })
       .map((a) => a.ref.key),
   );
   const lifted = agents.filter(
     (a) =>
       backgrounds.some((w) => w.ref.key === a.workspace.key) &&
-      !attached.has(a.ref.key) &&
       ["Error", "Approval needed", "Decision needed", "Review needed"].includes(
         badge(a, true),
       ),

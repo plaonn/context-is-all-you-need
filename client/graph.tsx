@@ -1,4 +1,12 @@
-import { fit, separate, type Point } from "./physics";
+import { BadgeChip } from "./badge";
+import {
+  fitCenter,
+  separate,
+  pin,
+  integrate,
+  radial,
+  type Point,
+} from "./physics";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   PanResponder,
@@ -12,6 +20,10 @@ import type { TreeNode } from "./view-model";
 import type { Badge } from "./projection";
 type GraphNode = TreeNode & { status: string; detail?: string; badge?: Badge };
 const sessions = new Map<string, Record<string, Point>>();
+const viewports = new Map<
+  string,
+  { offset: { x: number; y: number }; scale: number }
+>();
 export function Graph({
   project,
   nodes,
@@ -27,12 +39,18 @@ export function Graph({
   colors: PluginScreenProps["theme"]["colors"];
   counts: Record<string, string>;
 }) {
+  const rootId = nodes.find((n) => n.status === "project")?.id;
   const [positions, setPositions] = useState<Record<string, Point>>(() => ({
     ...sessions.get(project),
   }));
   const [size, setSize] = useState({ width: 700, height: 540 });
-  const [offset, setOffset] = useState({ x: 0, y: 0 });
-  const [scale, setScale] = useState(1);
+  const [offset, setOffset] = useState(
+    () => viewports.get(project)?.offset ?? { x: 0, y: 0 },
+  );
+  const [scale, setScale] = useState(() => viewports.get(project)?.scale ?? 1);
+  useEffect(() => {
+    viewports.set(project, { offset, scale });
+  }, [project, offset, scale]);
   const scaleRef = useRef(scale);
   scaleRef.current = scale;
   const offsetRef = useRef(offset);
@@ -47,20 +65,19 @@ export function Graph({
     setPositions((old) => {
       const next: Record<string, Point> = {};
       nodes.forEach((n, i) => {
+        if (n.status === "project") {
+          next[n.id] = pin({ x: 350, y: 260, vx: 0, vy: 0 }, 350, 260);
+          return;
+        }
+        const radius = n.id.startsWith("agent:")
+          ? 380
+          : n.id.startsWith("ws:")
+            ? 280
+            : 180;
         next[n.id] = old[n.id] ??
           sessions.get(project)?.[n.id] ?? {
-            x:
-              350 +
-              Math.cos(i * 2.4) *
-                (n.status === "unlinked workspace"
-                  ? 400
-                  : 180 + Math.sqrt(i) * 65),
-            y:
-              260 +
-              Math.sin(i * 2.4) *
-                (n.status === "unlinked workspace"
-                  ? 400
-                  : 180 + Math.sqrt(i) * 65),
+            x: 350 + Math.cos(i * 2.4) * radius,
+            y: 260 + Math.sin(i * 2.4) * radius,
             vx: 0,
             vy: 0,
           };
@@ -110,7 +127,13 @@ export function Graph({
             a.vy += dy * f;
             b.vx -= dx * f;
             b.vy -= dy * f;
-            separate(a, b, alpha);
+            separate(
+              a,
+              b,
+              alpha,
+              nodes[i]?.status === "project",
+              nodes[j]?.status === "project",
+            );
           }
         }
         for (const n of nodes) {
@@ -127,12 +150,28 @@ export function Graph({
             b.vy -= dy * f;
           }
         }
-        for (const a of arr) {
-          a.vx *= 0.8;
-          a.vy *= 0.8;
-          a.x += a.vx;
-          a.y += a.vy;
-        }
+        const root = rootId ? next[rootId] : undefined;
+        if (root)
+          for (const n of nodes) {
+            const p = next[n.id];
+            if (p && n.id !== rootId) {
+              const radius = n.id.startsWith("agent:")
+                ? 380
+                : n.id.startsWith("ws:")
+                  ? 280
+                  : 180;
+              const parent = n.parent ? next[n.parent] : undefined;
+              if (parent && n.parent !== rootId && p.fx === undefined) {
+                const dx = parent.x - root.x,
+                  dy = parent.y - root.y,
+                  d = Math.max(1, Math.hypot(dx, dy));
+                p.vx += (root.x + (dx / d) * radius - p.x) * 0.008 * alpha;
+                p.vy += (root.y + (dy / d) * radius - p.y) * 0.008 * alpha;
+              }
+              radial(p, root, radius, alpha);
+            }
+          }
+        for (const a of arr) integrate(a);
         sessions.set(project, next);
         return next;
       });
@@ -147,7 +186,14 @@ export function Graph({
   }, [heat, project, nodes.map((n) => n.id + ":" + n.parent).join("|")]);
   useEffect(() => {
     if (!settled || !autoFit.current || selected) return;
-    const frame = fit(Object.values(positions), size.width, size.height);
+    const root = rootId ? positions[rootId] : undefined;
+    if (!root) return;
+    const frame = fitCenter(
+      Object.values(positions),
+      root,
+      size.width,
+      size.height,
+    );
     autoFit.current = false;
     setScale(frame.scale);
     setOffset({ x: frame.x, y: frame.y });
@@ -245,6 +291,12 @@ export function Graph({
                   scaleRef={scaleRef}
                   setPositions={setPositions}
                   onSelect={() => selectRef.current(n.id)}
+                  savePosition={(point) => {
+                    sessions.set(project, {
+                      ...sessions.get(project),
+                      [n.id]: point,
+                    });
+                  }}
                   reheat={() => {
                     autoFit.current = false;
                     setHeat((h) => h + 1);
@@ -267,6 +319,7 @@ function GraphItem({
   setPositions,
   onSelect,
   reheat,
+  savePosition,
   selected,
   colors,
   counts,
@@ -277,6 +330,7 @@ function GraphItem({
   setPositions: React.Dispatch<React.SetStateAction<Record<string, Point>>>;
   onSelect: () => void;
   reheat: () => void;
+  savePosition: (point: Point) => void;
   selected: boolean;
   colors: PluginScreenProps["theme"]["colors"];
   counts: string;
@@ -285,8 +339,8 @@ function GraphItem({
   current.current = point;
   const base = useRef(point);
   const moved = useRef(false);
-  const callback = useRef({ onSelect, reheat });
-  callback.current = { onSelect, reheat };
+  const callback = useRef({ onSelect, reheat, savePosition });
+  callback.current = { onSelect, reheat, savePosition };
   const responder = useMemo(
     () =>
       PanResponder.create({
@@ -298,17 +352,16 @@ function GraphItem({
           moved.current = false;
         },
         onPanResponderMove: (_, g) => {
+          if (node.status === "project") return;
           if (Math.abs(g.dx) + Math.abs(g.dy) > 2) moved.current = true;
-          setPositions((old) => ({
-            ...old,
-            [node.id]: {
-              ...old[node.id],
-              x: base.current.x + g.dx / scaleRef.current,
-              y: base.current.y + g.dy / scaleRef.current,
-              vx: 0,
-              vy: 0,
-            },
-          }));
+          if (!moved.current) return;
+          const x = base.current.x + g.dx / scaleRef.current,
+            y = base.current.y + g.dy / scaleRef.current;
+          setPositions((old) => {
+            const point = pin(old[node.id], x, y);
+            callback.current.savePosition(point);
+            return { ...old, [node.id]: point };
+          });
         },
         onPanResponderRelease: () => {
           if (moved.current) callback.current.reheat();
@@ -325,10 +378,10 @@ function GraphItem({
       accessibilityLabel={node.title}
       style={{
         position: "absolute",
-        left: point.x - 65,
-        top: point.y - 22,
-        width: 130,
-        minHeight: 44,
+        left: point.x - (node.status === "project" ? 115 : 65),
+        top: point.y - (node.status === "project" ? 50 : 22),
+        width: node.status === "project" ? 230 : 130,
+        minHeight: node.status === "project" ? 100 : 44,
         padding: 5,
         borderRadius: 8,
         borderWidth: selected ? 2 : 1,
@@ -338,34 +391,16 @@ function GraphItem({
       }}
     >
       <View style={{ flexDirection: "row", alignItems: "center" }}>
-        {node.badge && (
-          <View
-            accessibilityLabel={node.badge}
-            accessibilityRole="image"
-            style={{
-              width: 8,
-              height: 8,
-              borderRadius: 3,
-              marginRight: 4,
-              backgroundColor:
-                node.badge === "Error"
-                  ? colors.statusDanger
-                  : node.badge === "Approval needed" ||
-                      node.badge === "Decision needed" ||
-                      node.badge === "Review needed"
-                    ? colors.statusWarning
-                    : node.badge === "Running"
-                      ? colors.accent
-                      : node.badge === "Done"
-                        ? colors.statusSuccess
-                        : colors.foregroundMuted,
-            }}
-          />
-        )}
+        {node.badge && <BadgeChip value={node.badge} colors={colors} />}
         <Text
           selectable={false}
           numberOfLines={2}
-          style={{ color: colors.foreground, fontSize: 12, flex: 1 }}
+          style={{
+            color: colors.foreground,
+            fontSize: node.status === "project" ? 20 : 12,
+            fontWeight: node.status === "project" ? "700" : "400",
+            flex: 1,
+          }}
         >
           {node.title}
         </Text>
@@ -375,11 +410,13 @@ function GraphItem({
         style={{ color: colors.foregroundMuted, fontSize: 10 }}
       >
         {node.badge
-          ? node.status === "unlinked workspace"
-            ? "unlinked workspace"
-            : node.status === "workspace"
-              ? "workspace"
-              : "agent"
+          ? node.status === "project"
+            ? "project"
+            : node.status === "unlinked workspace"
+              ? "unlinked workspace"
+              : node.status === "workspace"
+                ? "workspace"
+                : "agent"
           : node.status}{" "}
         {counts}
       </Text>

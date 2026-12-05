@@ -21,3 +21,17 @@ test("fit centers a small graph in available area", () => {
     assert.ok(a.y * f.scale + f.y > 0 && a.y * f.scale + f.y < 500);
   }
 });
+test("dragged point remains pinned through force ticks and session copy", async () => {
+  const { pin, integrate, radial } = await import("../client/physics");
+  let p = pin({ x: 0, y: 0, vx: 5, vy: 4 }, 123, 234);
+  for (let i = 0; i < 100; i++) {
+    p.vx += 12;
+    p.vy -= 8;
+    radial(p, { x: 0, y: 0, vx: 0, vy: 0 }, 300, 1);
+    integrate(p);
+  }
+  assert.deepEqual([p.x, p.y, p.fx, p.fy], [123, 234, 123, 234]);
+  const reopened = { ...p };
+  integrate(reopened);
+  assert.deepEqual([reopened.x, reopened.y], [123, 234]);
+});

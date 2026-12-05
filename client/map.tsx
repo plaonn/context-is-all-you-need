@@ -1,3 +1,4 @@
+import { BadgeChip } from "./badge";
 import { summaryLine } from "../shared/summary-text";
 import { Graph } from "./graph";
 import {
@@ -307,29 +308,7 @@ export function MapScreen(props: PluginScreenProps) {
     </Pressable>
   );
   function chip(value: Badge) {
-    const color: Record<Badge, string> = {
-      Error: c.statusDanger,
-      "Approval needed": c.statusWarning,
-      "Decision needed": c.statusWarning,
-      "Review needed": c.statusWarning,
-      Running: c.accent,
-      Done: c.statusSuccess,
-      Idle: c.foregroundMuted,
-    };
-    return (
-      <View
-        accessibilityLabel={value}
-        accessibilityRole="image"
-        style={{
-          width: 9,
-          height: 9,
-          borderRadius: 3,
-          backgroundColor: color[value],
-          marginRight: 6,
-          alignSelf: "center",
-        }}
-      />
-    );
+    return <BadgeChip value={value} colors={c} />;
   }
   function agentRow(
     a: Agent,
@@ -680,8 +659,23 @@ export function MapScreen(props: PluginScreenProps) {
     );
     const chosenWs = graphWs.find((w) => "ws:" + w.ref.key === selected);
     const projectRoot = "project:" + g.key;
+    const first = urgent(visibleAgents(g));
+    const projectCounts = badgeOrder
+      .map((b) => {
+        const count = visibleAgents(g).filter((a) => badge(a) === b).length;
+        return count ? `${b} ${count}` : "";
+      })
+      .filter(Boolean)
+      .join(" / ");
     const graphNodes = [
-      { id: projectRoot, title: g.title, parent: null, status: "project" },
+      {
+        id: projectRoot,
+        title: g.title,
+        parent: null,
+        status: "project",
+        badge: first ? badge(first) : ("Idle" as const),
+        detail: projectCounts,
+      },
       ...g.nodes.map((n) => ({
         id: n.id,
         title: n.title,
@@ -738,7 +732,6 @@ export function MapScreen(props: PluginScreenProps) {
         })),
       ),
     ];
-    const first = urgent(visibleAgents(g));
     return (
       <View key={g.key} style={{ gap: 5 }}>
         <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
