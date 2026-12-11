@@ -229,7 +229,7 @@ export default function contribute(server: PluginServerContext) {
           tools: [...request.tools, ...tools],
           appendSystemPrompt: [
             ...(request.appendSystemPrompt ?? []),
-            "Use ciayn_report to summarize what the user needs to know at the end of a turn. Use ciayn_attach only when the user asks to attach this agent; otherwise use ciayn_propose.",
+            "Use ciayn_report to summarize what the user needs to know at the end of a turn. Its arguments are state (one of needs-decision, needs-review, in-progress, done, idle) and line (one sentence, at most 240 characters), for example ciayn_report({ state: \"needs-decision\", line: \"Pick one of two layouts\" }). Use ciayn_attach only when the user asks to attach this agent; otherwise use ciayn_propose.",
           ],
         },
   );

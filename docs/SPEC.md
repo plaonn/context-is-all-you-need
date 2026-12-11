@@ -307,6 +307,11 @@ the tools are left out.
 | `ciayn_propose` | Suggest a node (new or existing) for the calling agent's workspace; shown in the UI for the user to accept |
 | `ciayn_report` | Set the calling agent's summary (`state`, `line`) |
 
+The instruction added to each agent that gets the tools names the arguments of
+`ciayn_report` and the allowed `state` values. Some providers call plugin tools
+through a generic wrapper without seeing the tool schema, and guess the
+arguments from this instruction.
+
 Outside Paseo, tools read and write the files directly using section 5.
 
 ## 9. Git behavior
