@@ -1183,31 +1183,29 @@ export function MapScreen(props: PluginScreenProps) {
             setSelected(null);
             setEditing(null);
           })}
-          {groups.map((g) => (
-            <Pressable
-              key={g.key}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: filter === g.key }}
-              onPress={() => {
-                setFilter(g.key);
-                setSelected(null);
-                setEditing(null);
-              }}
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 6,
-                paddingHorizontal: 10,
-                paddingVertical: 7,
-                margin: 2,
-                borderBottomWidth: 2,
-                borderColor: filter === g.key ? c.accent : "transparent",
-              }}
-            >
-              <Text style={text}>{g.title}</Text>
-              <Attention counts={attention(visibleAgents(g))} colors={c} />
-            </Pressable>
-          ))}
+          {overview
+            .filter((p) => p.key === filter)
+            .map((p) => (
+              <View
+                key={p.key}
+                style={{
+                  flexDirection: "row",
+                  flexShrink: 1,
+                  alignItems: "center",
+                  gap: 6,
+                  paddingHorizontal: 10,
+                }}
+              >
+                <Text
+                  accessibilityRole="header"
+                  numberOfLines={1}
+                  style={[text, { flexShrink: 1, fontWeight: "700" }]}
+                >
+                  {p.title}
+                </Text>
+                <Attention counts={p.attention} colors={c} />
+              </View>
+            ))}
         </View>
       )}
       {!filter && onMap ? (

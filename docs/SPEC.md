@@ -172,8 +172,8 @@ projects at once. The multi-project list and the single-project graph remain.
 - Projects with no idea and no such thread fold into a count.
 - Projects are ordered by title. The overview geometry is computed from the
   hierarchy and stores nothing.
-- A root or idea opens the single-project view, with a way back to the overview
-  and a tab per project carrying the same badge.
+- A root or idea opens the single-project view. Its header holds only a way back
+  to the overview, that project's title and its own badge.
 - **Project list** opens the multi-project view; **Map overview** returns.
 
 ### Multi-project view (decide what to do next)
