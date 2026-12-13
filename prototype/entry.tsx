@@ -1,8 +1,6 @@
 import { AppRegistry, Text, View, useWindowDimensions } from "react-native";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MapScreen } from "../client/map";
-import { Portfolio } from "../client/portfolio";
-import { facts } from "./fixture";
 
 const client = new QueryClient();
 const colors = {
@@ -29,21 +27,9 @@ function App() {
     <QueryClientProvider client={client}>
       <View style={{ flex: 1, backgroundColor: colors.surface0 }}>
         <Text style={{ padding: 8, fontSize: 12, color: colors.statusWarning }}>
-          Prototype · illustrative fixture data · task status and goals are not
-          part of the map format yet
+          Preview · illustrative fixture data
         </Text>
-        <MapScreen
-          {...props}
-          overview={(projects, open) => (
-            <Portfolio
-              projects={projects}
-              facts={facts}
-              colors={colors as never}
-              compact={compact}
-              onOpen={open}
-            />
-          )}
-        />
+        <MapScreen {...props} />
       </View>
     </QueryClientProvider>
   );

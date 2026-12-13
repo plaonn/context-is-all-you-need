@@ -42,6 +42,31 @@ export function badge(
   if (s.state === "done") return "Done";
   return "Idle";
 }
+/**
+ * Whether a thread explicitly asks for the owner: a permission prompt, or its
+ * own report asking for a decision or review. A turn that merely ended, idle
+ * time and the automatic tail summary never count. A report is out of date
+ * while the thread runs again.
+ */
+export function ownerInput(
+  a: Pick<Agent, "status" | "attentionReason" | "metadata">,
+) {
+  if (a.attentionReason === "permission") return true;
+  const s = object(a.metadata["ciayn.summary"]);
+  return (
+    a.status !== "running" &&
+    s.source === "self" &&
+    (s.state === "needs-decision" || s.state === "needs-review")
+  );
+}
+export function attention(
+  agents: Pick<Agent, "status" | "attentionReason" | "metadata">[],
+) {
+  return {
+    waiting: agents.filter(ownerInput).length,
+    errors: agents.filter((a) => a.status === "error").length,
+  };
+}
 export function urgent(
   agents: Agent[],
   isBackground: (a: Agent) => boolean = () => false,

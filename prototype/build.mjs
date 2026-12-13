@@ -1,4 +1,4 @@
-// Builds prototype/out/ciayn-portfolio.html, a self-contained preview.
+// Builds prototype/out/ciayn-portfolio.html, a self-contained map screen.
 import { build } from "esbuild";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";

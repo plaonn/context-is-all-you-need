@@ -1,22 +1,12 @@
 import { orderedNodes, type TreeNode } from "./view-model";
 
 /**
- * Prototype only. The map format has neither a task workflow state nor a
- * project goal, so both are supplied by the caller and never derived.
+ * The overview branches of one project: the first `limit` ideas the map marks
+ * `active`, in tree order, with their ancestors. Everything else is only
+ * counted. The map has no review state, so none is shown.
  */
-export type TaskState = "in_progress" | "in_review";
-export type PortfolioFacts = {
-  goals: Record<string, string>;
-  tasks: Record<string, TaskState>;
-};
-
-/**
- * The overview branches of one project: the first `limit` tasks in tree order
- * with their ancestors. Everything else is only counted.
- */
-export function branches<T extends TreeNode>(
+export function branches<T extends TreeNode & { status: string }>(
   nodes: T[],
-  tasks: PortfolioFacts["tasks"],
   limit: number,
 ) {
   const byId = new Map(nodes.map((n) => [n.id, n]));
@@ -31,7 +21,7 @@ export function branches<T extends TreeNode>(
   };
   for (const n of orderedNodes(nodes))
     if (!n.parent || !byId.has(n.parent)) walk(n, 0);
-  const active = tree.filter((row) => tasks[row.node.id]);
+  const active = tree.filter((row) => row.node.status === "active");
   const shown = new Set<string>();
   for (const { node } of active.slice(0, limit)) {
     let n: T | undefined = node;
@@ -46,7 +36,7 @@ export function branches<T extends TreeNode>(
 }
 
 export const cardHeight = 44;
-export const rootHeight = 90;
+export const rootHeight = 56;
 const rowGap = 8;
 const indent = 24;
 const columnGap = 28;

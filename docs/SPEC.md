@@ -155,8 +155,26 @@ Agent metadata:
 
 ## 7. Views
 
-Two views. The multi-project view is the default, because AI-assisted work
-usually runs several projects at once.
+The map overview is the default, because AI-assisted work usually runs several
+projects at once. The multi-project list and the single-project graph remain.
+
+### Map overview
+
+- One root per project, showing its title. The map format has no project goal,
+  so none is shown.
+- Under a root: the ideas the map marks `active`, with their ancestors as dashed
+  context. At most three per project (two on compact layouts); the rest are
+  counted. The map has no review state, so no idea is shown as in review.
+- The root badge counts threads that explicitly ask for the owner: a permission
+  prompt, or a self report of `needs-decision` or `needs-review` from a thread
+  that is not running. A turn that merely ended and the tail summary do not
+  count. Failed threads are counted separately.
+- Projects with no idea and no such thread fold into a count.
+- Projects are ordered by title. The overview geometry is computed from the
+  hierarchy and stores nothing.
+- A root or idea opens the single-project view, with a way back to the overview
+  and a tab per project carrying the same badge.
+- **Project list** opens the multi-project view; **Map overview** returns.
 
 ### Multi-project view (decide what to do next)
 
@@ -348,7 +366,7 @@ graph nodes the user dragged. It never enters the map repository or a host.
 
 In:
 
-- Multi-project view and single-project graph view (section 7).
+- Map overview, multi-project list and single-project graph view (section 7).
 - Automatic recognition of Paseo projects, workspaces and agents.
 - Create, edit and branch idea nodes in the UI.
 - New workspace from an idea node with an automatic link; link an existing

@@ -3,12 +3,11 @@ import { Pressable, Text, View, type LayoutChangeEvent } from "react-native";
 import { useTranslation } from "@getpaseo/plugin/client";
 import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import { messages } from "./strings";
-import type { Badge } from "./projection";
+import type { attention } from "./projection";
 import {
   branches,
   overviewLayout,
   cardHeight,
-  type PortfolioFacts,
 } from "./portfolio-model";
 
 export type OverviewProject = {
@@ -20,27 +19,22 @@ export type OverviewProject = {
     title: string;
     status: string;
   }[];
-  /** One badge per work thread of the project, visible or not. */
-  badges: Badge[];
+  /** Counts over every work thread of the project, visible or not. */
+  attention: ReturnType<typeof attention>;
+  /** False when the selected host's map could not be matched to it. */
+  mapped: boolean;
 };
 type Colors = PluginScreenProps["theme"]["colors"];
 type Open = (project: string, node?: string) => void;
 
-export const needsOwner = (badges: Badge[]) =>
-  badges.filter((b) =>
-    ["Approval needed", "Decision needed", "Review needed"].includes(b),
-  ).length;
-
 export function Attention({
-  badges,
+  counts: { waiting, errors },
   colors,
 }: {
-  badges: Badge[];
+  counts: ReturnType<typeof attention>;
   colors: Colors;
 }) {
   const { t } = useTranslation(messages);
-  const waiting = needsOwner(badges),
-    errors = badges.filter((b) => b === "Error").length;
   const chip = (label: string, color: string) => (
     <View
       style={{
@@ -65,13 +59,11 @@ export function Attention({
 
 export function Portfolio({
   projects,
-  facts,
   colors,
   compact,
   onOpen,
 }: {
   projects: OverviewProject[];
-  facts: PortfolioFacts;
   colors: Colors;
   compact: boolean;
   onOpen: Open;
@@ -79,7 +71,7 @@ export function Portfolio({
   const { t } = useTranslation(messages);
   const [width, setWidth] = useState(0);
   const trees = projects.map((p) =>
-    branches(p.nodes, facts.tasks, compact ? 2 : 3),
+    branches(p.nodes, compact ? 2 : 3),
   );
   const layout = overviewLayout(
     trees.map((tree) => tree.rows.map((row) => row.depth)),
@@ -147,52 +139,35 @@ export function Portfolio({
                   top: place.root.y,
                   width: place.root.width,
                   height: place.root.height,
-                  padding: 12,
-                  gap: 4,
+                  paddingHorizontal: 14,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 8,
                   borderRadius: 22,
                   borderWidth: 2,
-                  borderColor: needsOwner(project.badges)
+                  borderColor: project.attention.waiting
                     ? colors.statusWarning
                     : colors.accent,
                   backgroundColor: colors.surface1,
                 }}
               >
-                <View
+                <Text
+                  numberOfLines={1}
                   style={{
-                    flexDirection: "row",
-                    justifyContent: "space-between",
-                    alignItems: "center",
+                    color: colors.foreground,
+                    fontWeight: "700",
+                    fontSize: 17,
+                    flex: 1,
                   }}
                 >
-                  <Text
-                    numberOfLines={1}
-                    style={{
-                      color: colors.foreground,
-                      fontWeight: "700",
-                      fontSize: 17,
-                      flex: 1,
-                    }}
-                  >
-                    {project.title}
-                  </Text>
-                  <Attention badges={project.badges} colors={colors} />
-                </View>
-                <Text
-                  numberOfLines={2}
-                  style={{ color: colors.foregroundMuted, fontSize: 12 }}
-                >
-                  {facts.goals[project.key] ?? t("noGoal")}
+                  {project.title}
                 </Text>
+                <Attention counts={project.attention} colors={colors} />
               </Pressable>
               {tree.rows.map((row, r) => {
-                const state = facts.tasks[row.node.id],
+                const active = row.node.status === "active",
                   at = place.rows[r];
-                const color =
-                  state === "in_review"
-                    ? colors.statusWarning
-                    : state
-                      ? colors.accent
-                      : colors.border;
+                const color = active ? colors.accent : colors.border;
                 return (
                   <Pressable
                     key={row.node.id}
@@ -208,28 +183,26 @@ export function Portfolio({
                       paddingHorizontal: 10,
                       justifyContent: "center",
                       borderRadius: 12,
-                      borderWidth: state ? 2 : 1,
-                      borderStyle: state ? "solid" : "dashed",
+                      borderWidth: active ? 2 : 1,
+                      borderStyle: active ? "solid" : "dashed",
                       borderColor: color,
                       backgroundColor: colors.surface0,
                     }}
                   >
                     <Text
-                      numberOfLines={state ? 1 : 2}
+                      numberOfLines={active ? 1 : 2}
                       style={{
-                        color: state
+                        color: active
                           ? colors.foreground
                           : colors.foregroundMuted,
                         fontSize: 13,
-                        fontWeight: state ? "600" : "400",
+                        fontWeight: active ? "600" : "400",
                       }}
                     >
                       {row.node.title}
                     </Text>
-                    {state && (
-                      <Text style={{ color, fontSize: 11 }}>
-                        {t(state === "in_review" ? "inReview" : "inProgress")}
-                      </Text>
+                    {active && (
+                      <Text style={{ color, fontSize: 11 }}>{t("active")}</Text>
                     )}
                   </Pressable>
                 );
@@ -246,7 +219,11 @@ export function Portfolio({
               >
                 <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>
                   {[
-                    !tree.rows.length && t("nothingActive"),
+                    !project.mapped
+                      ? t("notMatched")
+                      : !project.nodes.length
+                        ? t("noIdeas")
+                        : !tree.rows.length && t("noActive"),
                     tree.more && `+${tree.more} ${t("moreActive")}`,
                     tree.collapsed && `+${tree.collapsed} ${t("collapsed")}`,
                   ]

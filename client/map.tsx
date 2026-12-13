@@ -5,7 +5,7 @@ import { BadgeChip } from "./badge";
 import { summaryLine } from "../shared/summary-text";
 import { Graph } from "./graph";
 import { useLayout } from "./use-layout";
-import { Attention, type OverviewProject } from "./portfolio";
+import { Attention, Portfolio } from "./portfolio";
 import {
   badge as baseBadge,
   badgeOrder,
@@ -13,6 +13,7 @@ import {
   nodeLink,
   backgroundGroups,
   projectIdentity,
+  attention,
   relativeTime,
   liveIdeaPaths,
   type Badge,
@@ -147,15 +148,7 @@ type Group = {
   workspaces: Workspace[];
   mapKey: string | null;
 };
-export function MapScreen(
-  props: PluginScreenProps & {
-    /** Prototype seam: replaces the project list with one map. */
-    overview?: (
-      projects: OverviewProject[],
-      open: (project: string, node?: string) => void,
-    ) => React.ReactNode;
-  },
-) {
+export function MapScreen(props: PluginScreenProps) {
   const { t } = useTranslation(messages);
   const c = props.theme.colors,
     paseo = usePaseo(),
@@ -221,13 +214,18 @@ export function MapScreen(
     queryKey: ["ciayn", "identities", props.host.id, paths],
     queryFn: () => identify({ paths }),
     enabled: result.isSuccess && paths.length > 0,
+    // Keeps project keys steady while a newly seen project is identified.
+    placeholderData: (previous, query) =>
+      query?.queryKey[2] === props.host.id ? previous : undefined,
   });
   const [filter, setFilter] = useState<string | null>(null),
     [selected, setSelected] = useState<string | null>(null),
     [collapsed, setCollapsed] = useState<Record<string, boolean>>({}),
     [error, setError] = useState(""),
     [absoluteTime, setAbsoluteTime] = useState(""),
-    [showQuiet, setShowQuiet] = useState(false);
+    [showQuiet, setShowQuiet] = useState(false),
+    [view, setView] = useState<"map" | "list">("map"),
+    [showOthers, setShowOthers] = useState(false);
   const [editing, setEditing] = useState<{
     project: string;
     id?: string;
@@ -1107,6 +1105,44 @@ export function MapScreen(
     };
     return rank(a) - rank(b) || a.title.localeCompare(b.title);
   });
+  const onMap = view === "map";
+  const overview = groups
+    .map((g) => ({
+      key: g.key,
+      title: g.projects.some((p) => p.hostId === props.host.id)
+        ? g.title
+        : `${g.title} (${g.projects[0].hostId})`,
+      nodes: g.nodes,
+      mapped: g.mapKey !== null,
+      attention: attention(visibleAgents(g)),
+    }))
+    .sort(
+      (a, b) => a.title.localeCompare(b.title) || a.key.localeCompare(b.key),
+    );
+  // Projects without ideas or a request for the owner stay folded.
+  const featured = overview.filter(
+      (p) => p.nodes.length || p.attention.waiting || p.attention.errors,
+    ),
+    others = overview.filter((p) => !featured.includes(p));
+  const mapFailed = result.isError || identities.isError;
+  // Until ideas are matched to projects, "no ideas" would not be true.
+  const mapLoading =
+    !mapFailed &&
+    (!result.isSuccess ||
+      Object.keys(projects).length < projectRefs.length ||
+      (paths.length > 0 && !identities.data));
+  const openProject = (project: string, node?: string) => {
+    setFilter(project);
+    setSelected(node ?? null);
+  };
+  const portfolio = (items: typeof overview) => (
+    <Portfolio
+      projects={items}
+      colors={c}
+      compact={props.layout.compact}
+      onOpen={openProject}
+    />
+  );
   return (
     <ScrollView
       style={{ backgroundColor: c.surface0, flex: 1 }}
@@ -1130,16 +1166,17 @@ export function MapScreen(
       )}
       {error !== "" && <Text style={{ color: c.statusDanger }}>{error}</Text>}
       {absoluteTime !== "" && <Text style={muted}>{absoluteTime}</Text>}
+      {!filter && !onMap && button(t("mapOverview"), () => setView("map"))}
       {!filter &&
-        !props.overview &&
+        !onMap &&
         button(t("all"), () => {
           setFilter(null);
           setSelected(null);
         })}
       {!filter &&
-        !props.overview &&
+        !onMap &&
         button(t("refresh"), () => void result.refetch())}
-      {filter && props.overview && (
+      {filter && onMap && (
         <View style={{ flexDirection: "row", flexWrap: "wrap", padding: 4 }}>
           {button(`← ${t("overview")}`, () => {
             setFilter(null);
@@ -1168,24 +1205,41 @@ export function MapScreen(
               }}
             >
               <Text style={text}>{g.title}</Text>
-              <Attention badges={visibleAgents(g).map(badge)} colors={c} />
+              <Attention counts={attention(visibleAgents(g))} colors={c} />
             </Pressable>
           ))}
         </View>
       )}
-      {!filter && props.overview ? (
-        props.overview(
-          groups.map((g) => ({
-            key: g.key,
-            title: g.title,
-            nodes: g.nodes,
-            badges: visibleAgents(g).map(badge),
-          })),
-          (project, node) => {
-            setFilter(project);
-            setSelected(node ?? null);
-          },
-        )
+      {!filter && onMap ? (
+        <>
+          <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
+            {button(t("projectList"), () => setView("list"))}
+            {button(t("refresh"), () => {
+              void result.refetch();
+              void identities.refetch();
+            })}
+          </View>
+          {mapLoading ? (
+            <Text style={muted}>{t("loadingMap")}</Text>
+          ) : mapFailed ? (
+            <Text style={muted}>{t("mapUnavailable")}</Text>
+          ) : (
+            <>
+              <Text style={muted}>{t("overviewNote")}</Text>
+              {featured.length > 0 ? (
+                portfolio(featured)
+              ) : (
+                <Text style={text}>{t("nothingToShow")}</Text>
+              )}
+              {others.length > 0 &&
+                button(
+                  `${showOthers ? "▾" : "▸"} ${t("otherProjects")} ${others.length}`,
+                  () => setShowOthers((x) => !x),
+                )}
+              {showOthers && portfolio(others)}
+            </>
+          )}
+        </>
       ) : filter ? (
         groups.filter((g) => g.key === filter).map(projectBody)
       ) : (

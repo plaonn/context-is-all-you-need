@@ -3,24 +3,27 @@ import assert from "node:assert/strict";
 import {
   branches,
   overviewLayout,
-  type PortfolioFacts,
 } from "../client/portfolio-model";
+import { attention } from "../client/projection";
 
-const node = (id: string, parent: string | null = null) => ({
-  id,
-  parent,
-  title: id,
-});
 const tree = [
-  node("a"),
-  node("b", "a"),
-  node("c", "b"),
-  node("d", "a"),
-  node("e"),
-  node("f"),
-];
-const ids = (tasks: PortfolioFacts["tasks"], limit = 3) => {
-  const result = branches(tree, tasks, limit);
+  ["a"],
+  ["b", "a"],
+  ["c", "b"],
+  ["d", "a"],
+  ["e"],
+  ["f"],
+].map(([id, parent]) => ({
+  id,
+  parent: parent ?? null,
+  title: id,
+  status: "idea",
+}));
+const ids = (active: string[], limit = 3) => {
+  const nodes = tree.map((n) =>
+    active.includes(n.id) ? { ...n, status: "active" } : n,
+  );
+  const result = branches(nodes, limit);
   return {
     ...result,
     rows: result.rows.map((r) => `${r.node.id}:${r.depth}`),
@@ -28,23 +31,30 @@ const ids = (tasks: PortfolioFacts["tasks"], limit = 3) => {
 };
 
 test("an active nested child keeps its ancestors; the rest is counted", () => {
-  assert.deepEqual(ids({ c: "in_progress" }), {
+  assert.deepEqual(ids(["c"]), {
     rows: ["a:0", "b:1", "c:2"],
     more: 0,
     collapsed: 3,
   });
 });
 
-test("tasks beyond the limit are counted, not listed or reordered", () => {
-  assert.deepEqual(ids({ c: "in_progress", e: "in_review", f: "in_review" }, 2), {
+test("active ideas beyond the limit are counted, not reordered", () => {
+  assert.deepEqual(ids(["c", "e", "f"], 2), {
     rows: ["a:0", "b:1", "c:2", "e:0"],
     more: 1,
     collapsed: 1,
   });
 });
 
-test("nothing is shown without an explicit task state", () => {
-  assert.deepEqual(ids({}), { rows: [], more: 0, collapsed: 6 });
+test("only the map's active status puts an idea on the overview", () => {
+  for (const status of ["idea", "blocked", "done", "dropped"])
+    assert.deepEqual(
+      branches(
+        tree.map((n) => ({ ...n, status })),
+        3,
+      ).rows,
+      [],
+    );
 });
 
 test("overview cards never overlap, wide or narrow", () => {
@@ -62,4 +72,35 @@ test("overview cards never overlap, wide or narrow", () => {
         );
     }
   }
+});
+
+test("only an explicit request counts as waiting for the owner", () => {
+  const thread = (
+    state: string,
+    source: string,
+    status = "idle",
+    attentionReason: "finished" | "permission" | null = "finished",
+  ) => ({
+    status: status as "idle",
+    attentionReason,
+    metadata: { "ciayn.summary": { state, source } },
+  });
+  assert.deepEqual(
+    attention([
+      thread("needs-review", "self"),
+      thread("needs-decision", "self"),
+      thread("idle", "self", "running", "permission"),
+    ]),
+    { waiting: 3, errors: 0 },
+  );
+  assert.deepEqual(
+    attention([
+      thread("needs-review", "tail"),
+      thread("done", "self"),
+      thread("needs-review", "self", "running"),
+      { status: "idle", attentionReason: "finished", metadata: {} },
+      thread("in-progress", "tail", "error"),
+    ]),
+    { waiting: 0, errors: 1 },
+  );
 });

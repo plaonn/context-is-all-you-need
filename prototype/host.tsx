@@ -31,7 +31,11 @@ const agents = threads.map((t) => ({
   status: t.status,
   lastActivityAt: at,
   metadata: {
-    "ciayn.summary": { state: t.state, line: t.line, source: "self" },
+    "ciayn.summary": {
+      state: t.state,
+      line: t.line,
+      source: t.source ?? "self",
+    },
   },
 }));
 const answers: Record<string, (input: { paths: string[] }) => unknown> = {
@@ -63,6 +67,9 @@ const answers: Record<string, (input: { paths: string[] }) => unknown> = {
 export const useRpc = (rpc: { name: string }) =>
   useMemo(
     () => async (input: { paths: string[] }) => {
+      // `?broken`: the map cannot be read.
+      if ((globalThis as any).location.search === "?broken")
+        throw new Error("Fixture map read failure");
       const answer = answers[rpc.name];
       if (!answer) throw new Error("The preview is read-only");
       return answer(input);

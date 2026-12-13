@@ -1,37 +1,33 @@
 // Illustrative data only. None of this comes from a real map or project, and
 // the projects have no real or implied dependencies on each other.
-import type { PortfolioFacts, TaskState } from "../client/portfolio-model";
-
 type Thread = {
   node: string;
   title: string;
   line: string;
   state: "needs-decision" | "needs-review" | "in-progress";
+  source?: "tail";
   status: "idle" | "running";
 };
 type Project = {
   key: string;
   title: string;
-  goal: string;
   nodes: [
     id: string,
     parent: string | null,
     title: string,
     status: "idea" | "active" | "done",
-    task?: TaskState,
   ][];
   threads: Thread[];
 };
 
-export const projects: Project[] = [
+const examples: Project[] = [
   {
     key: "ciayn",
     title: "CIAYN",
-    goal: "Decide what to do next from one map, without opening threads.",
     nodes: [
       ["c1", null, "First screen", "active"],
-      ["c2", "c1", "Portfolio overview", "active", "in_progress"],
-      ["c3", null, "Saved node layout", "active", "in_review"],
+      ["c2", "c1", "Portfolio overview", "active"],
+      ["c3", null, "Saved node layout", "active"],
       ["c4", null, "Conflict handling", "idea"],
       ["c5", null, "Tool contract", "done"],
     ],
@@ -55,14 +51,13 @@ export const projects: Project[] = [
   {
     key: "sc",
     title: "SC",
-    goal: "Run approved work unattended and report only what needs a person.",
     nodes: [
       ["s1", null, "Dispatch", "active"],
       ["s2", "s1", "Retry rules", "idea"],
-      ["s3", "s2", "Back-off timing", "active", "in_progress"],
-      ["s4", null, "Review queue", "active", "in_review"],
-      ["s5", null, "Status digest", "active", "in_progress"],
-      ["s6", null, "Workspace cleanup", "active", "in_progress"],
+      ["s3", "s2", "Back-off timing", "active"],
+      ["s4", null, "Review queue", "active"],
+      ["s5", null, "Status digest", "active"],
+      ["s6", null, "Workspace cleanup", "active"],
       ["s7", null, "Usage report", "idea"],
       ["s8", null, "Setup guide", "done"],
     ],
@@ -86,7 +81,6 @@ export const projects: Project[] = [
   {
     key: "mcp",
     title: "Paseo MCP",
-    goal: "Let agents use Paseo through small, predictable tools.",
     nodes: [
       ["m1", null, "Tool catalog", "idea"],
       ["m2", "m1", "Host routing", "idea"],
@@ -102,18 +96,45 @@ export const projects: Project[] = [
       },
     ],
   },
+  {
+    key: "notes",
+    title: "Notes app",
+    nodes: [],
+    threads: [
+      {
+        node: "none",
+        title: "Old run",
+        line: "Automatic summary, not a request",
+        state: "needs-review",
+        source: "tail",
+        status: "idle",
+      },
+    ],
+  },
+  { key: "tools", title: "Tools", nodes: [], threads: [] },
 ];
+
+// `?sparse`: the shape of a barely filled map, one project with two flat ideas
+// among many projects that have none.
+const sparse: Project[] = [
+  {
+    key: "app",
+    title: "Example app",
+    nodes: [
+      ["a1", null, "First idea", "active"],
+      ["a2", null, "Second idea", "active"],
+    ],
+    threads: [],
+  },
+  ...Array.from({ length: 25 }, (_, i) => ({
+    key: `p${i}`,
+    title: `Project ${String(i + 1).padStart(2, "0")}`,
+    nodes: [],
+    threads: [],
+  })),
+];
+const query: string = (globalThis as any).location?.search ?? "";
+export const projects = query === "?sparse" ? sparse : examples;
 
 export const identityKey = (project: string) =>
   `remote:example.com/fixture/${project}`;
-
-export const facts: PortfolioFacts = {
-  goals: Object.fromEntries(
-    projects.map((p) => [identityKey(p.key), p.goal]),
-  ),
-  tasks: Object.fromEntries(
-    projects.flatMap((p) =>
-      p.nodes.flatMap(([id, , , , task]) => (task ? [[id, task]] : [])),
-    ),
-  ),
-};
