@@ -173,7 +173,8 @@ projects at once. The multi-project list and the single-project graph remain.
 - Projects are ordered by title. The overview geometry is computed from the
   hierarchy and stores nothing.
 - A root or idea opens the single-project view. Its header holds only a way back
-  to the overview, that project's title and its own badge.
+  to the overview, that project's title and its own badge. Both it and the toolbar's all-projects button
+  return to the overview, including for a project opened from the project list.
 - **Project list** opens the multi-project view; **Map overview** returns.
 
 ### Multi-project view (decide what to do next)

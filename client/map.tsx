@@ -886,11 +886,7 @@ export function MapScreen(props: PluginScreenProps) {
               layoutReady={layout.ready}
               layoutUnavailable={layout.unavailable}
               onPin={(id, position) => layout.move(g.key, id, position)}
-              onAll={() => {
-                setFilter(null);
-                setSelected(null);
-                setEditing(null);
-              }}
+              onAll={backToOverview}
               onAdd={() => edit(g)}
               nodes={graphNodes}
               selected={selected}
@@ -1131,6 +1127,13 @@ export function MapScreen(props: PluginScreenProps) {
     (!result.isSuccess ||
       Object.keys(projects).length < projectRefs.length ||
       (paths.length > 0 && !identities.data));
+  // Leaving a project always lands on the overview, however it was opened.
+  const backToOverview = () => {
+    setFilter(null);
+    setSelected(null);
+    setEditing(null);
+    setView("map");
+  };
   const openProject = (project: string, node?: string) => {
     setFilter(project);
     setSelected(node ?? null);
@@ -1176,13 +1179,9 @@ export function MapScreen(props: PluginScreenProps) {
       {!filter &&
         !onMap &&
         button(t("refresh"), () => void result.refetch())}
-      {filter && onMap && (
+      {filter && (
         <View style={{ flexDirection: "row", flexWrap: "wrap", padding: 4 }}>
-          {button(`← ${t("overview")}`, () => {
-            setFilter(null);
-            setSelected(null);
-            setEditing(null);
-          })}
+          {button(`← ${t("overview")}`, backToOverview)}
           {overview
             .filter((p) => p.key === filter)
             .map((p) => (
