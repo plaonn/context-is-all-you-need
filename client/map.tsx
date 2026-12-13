@@ -5,6 +5,7 @@ import { BadgeChip } from "./badge";
 import { summaryLine } from "../shared/summary-text";
 import { Graph } from "./graph";
 import { useLayout } from "./use-layout";
+import { Attention, type OverviewProject } from "./portfolio";
 import {
   badge as baseBadge,
   badgeOrder,
@@ -146,7 +147,15 @@ type Group = {
   workspaces: Workspace[];
   mapKey: string | null;
 };
-export function MapScreen(props: PluginScreenProps) {
+export function MapScreen(
+  props: PluginScreenProps & {
+    /** Prototype seam: replaces the project list with one map. */
+    overview?: (
+      projects: OverviewProject[],
+      open: (project: string, node?: string) => void,
+    ) => React.ReactNode;
+  },
+) {
   const { t } = useTranslation(messages);
   const c = props.theme.colors,
     paseo = usePaseo(),
@@ -1122,12 +1131,62 @@ export function MapScreen(props: PluginScreenProps) {
       {error !== "" && <Text style={{ color: c.statusDanger }}>{error}</Text>}
       {absoluteTime !== "" && <Text style={muted}>{absoluteTime}</Text>}
       {!filter &&
+        !props.overview &&
         button(t("all"), () => {
           setFilter(null);
           setSelected(null);
         })}
-      {!filter && button(t("refresh"), () => void result.refetch())}
-      {filter ? (
+      {!filter &&
+        !props.overview &&
+        button(t("refresh"), () => void result.refetch())}
+      {filter && props.overview && (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", padding: 4 }}>
+          {button(`← ${t("overview")}`, () => {
+            setFilter(null);
+            setSelected(null);
+            setEditing(null);
+          })}
+          {groups.map((g) => (
+            <Pressable
+              key={g.key}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: filter === g.key }}
+              onPress={() => {
+                setFilter(g.key);
+                setSelected(null);
+                setEditing(null);
+              }}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 6,
+                paddingHorizontal: 10,
+                paddingVertical: 7,
+                margin: 2,
+                borderBottomWidth: 2,
+                borderColor: filter === g.key ? c.accent : "transparent",
+              }}
+            >
+              <Text style={text}>{g.title}</Text>
+              <Attention badges={visibleAgents(g).map(badge)} colors={c} />
+            </Pressable>
+          ))}
+        </View>
+      )}
+      {!filter && props.overview ? (
+        props.overview(
+          groups.map((g) => ({
+            key: g.key,
+            title: g.title,
+            nodes: g.nodes,
+            badges: visibleAgents(g).map(badge),
+          })),
+          (project, node) => {
+            setFilter(project);
+            setSelected(node ?? null);
+          },
+        )
+      ) : filter ? (
         groups.filter((g) => g.key === filter).map(projectBody)
       ) : (
         <>
