@@ -21,7 +21,12 @@ function App() {
   const props = {
     theme: { colors },
     host: { id: "preview" },
-    layout: { compact },
+    // `?android`: the platform whose system Back the screen takes.
+    layout: {
+      compact,
+      platform:
+        (globalThis as any).location.search === "?android" ? "android" : "web",
+    },
   } as unknown as Parameters<typeof MapScreen>[0];
   return (
     <QueryClientProvider client={client}>

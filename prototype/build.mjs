@@ -17,7 +17,7 @@ const result = await build({
     global: "window",
   },
   alias: {
-    "react-native": "react-native-web",
+    "react-native": here + "react-native.ts",
     "@getpaseo/plugin/client/ui": host,
     "@getpaseo/plugin/client": host,
   },

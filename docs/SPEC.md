@@ -175,6 +175,10 @@ projects at once. The multi-project list and the single-project graph remain.
 - A root or idea opens the single-project view. Its header holds only a way back
   to the overview, that project's title and its own badge. Both it and the toolbar's all-projects button
   return to the overview, including for a project opened from the project list.
+- On Android, the system Back press does the same while the focused project is
+  on the open route; on the overview it is left to the app. It relies on
+  `useActionScope` (Paseo after 0.19.2) to know that the screen is in front, and
+  does nothing without it.
 - **Project list** opens the multi-project view; **Map overview** returns.
 
 ### Multi-project view (decide what to do next)

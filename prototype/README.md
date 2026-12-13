@@ -12,4 +12,4 @@ open prototype/out/ciayn-portfolio.html
 
 All data is made up (`fixture.ts`). The Paseo host, its data and device
 settings are stand-ins (`host.tsx`). Append `#ko` to the address for Korean
-labels, `?sparse` for a barely filled map, or `?broken` for a failed read.
+labels, `?android` to act as Android (`__osBack()` in the console), `?sparse` for a barely filled map, or `?broken` for a failed read.

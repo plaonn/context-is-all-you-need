@@ -5,6 +5,7 @@ import { BadgeChip } from "./badge";
 import { summaryLine } from "../shared/summary-text";
 import { Graph } from "./graph";
 import { useLayout } from "./use-layout";
+import { useProjectBack } from "./use-project-back";
 import { Attention, Portfolio } from "./portfolio";
 import {
   badge as baseBadge,
@@ -236,6 +237,14 @@ export function MapScreen(props: PluginScreenProps) {
     [notes, setNotes] = useState(""),
     [links, setLinks] = useState("[]"),
     [status, setStatus] = useState<Node["status"]>("idea");
+  // Leaving a project always lands on the overview, however it was opened.
+  const backToOverview = () => {
+    setFilter(null);
+    setSelected(null);
+    setEditing(null);
+    setView("map");
+  };
+  useProjectBack(props.layout?.platform, filter !== null, backToOverview);
   const stateText = (b: Badge) =>
     ({
       Error: t("error"),
@@ -1127,13 +1136,6 @@ export function MapScreen(props: PluginScreenProps) {
     (!result.isSuccess ||
       Object.keys(projects).length < projectRefs.length ||
       (paths.length > 0 && !identities.data));
-  // Leaving a project always lands on the overview, however it was opened.
-  const backToOverview = () => {
-    setFilter(null);
-    setSelected(null);
-    setEditing(null);
-    setView("map");
-  };
   const openProject = (project: string, node?: string) => {
     setFilter(project);
     setSelected(node ?? null);

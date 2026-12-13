@@ -1,5 +1,5 @@
 // Stands in for `@getpaseo/plugin/client` and its UI kit in the preview build.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Text } from "react-native";
 import { projects, identityKey } from "./fixture";
 
@@ -144,3 +144,12 @@ export const Icon = ({ name, color }: { name: string; color: string }) => (
   <Text style={{ color }}>{glyphs[name] ?? name}</Text>
 );
 export const openExternalUrl = () => {};
+
+// `__focus(false)` stands for another route covering this screen.
+export function useActionScope(_name: string, { active }: { active: boolean }) {
+  const [focused, setFocused] = useState(true);
+  useEffect(() => {
+    Object.assign(globalThis, { __focus: setFocused });
+  }, []);
+  return active && focused ? {} : null;
+}
