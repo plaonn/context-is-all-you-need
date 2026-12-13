@@ -4,6 +4,7 @@ import { mergeSingleAgent } from "./work-nodes";
 import { BadgeChip } from "./badge";
 import { summaryLine } from "../shared/summary-text";
 import { Graph } from "./graph";
+import { useLayout } from "./use-layout";
 import {
   badge as baseBadge,
   badgeOrder,
@@ -151,7 +152,8 @@ export function MapScreen(props: PluginScreenProps) {
     paseo = usePaseo(),
     read = useRpc(mapRpc),
     identify = useRpc(identityRpc),
-    save = useRpc(saveRpc);
+    save = useRpc(saveRpc),
+    layout = useLayout();
   const agentRefs = useAgents({ where: (a) => a.status !== "closed" }),
     wsRefs = useWorkspaces({ where: (w) => !w.archivingAt }),
     projectRefs = useProjects();
@@ -873,6 +875,10 @@ export function MapScreen(props: PluginScreenProps) {
           {isSingle ? (
             <Graph
               project={g.key}
+              pins={layout.pins(g.key)}
+              layoutReady={layout.ready}
+              layoutUnavailable={layout.unavailable}
+              onPin={(id, position) => layout.move(g.key, id, position)}
               onAll={() => {
                 setFilter(null);
                 setSelected(null);

@@ -326,6 +326,24 @@ Outside Paseo, tools read and write the files directly using section 5.
 A host-scoped settings document holds the path of the local map repository
 checkout. Sync is manual in the MVP.
 
+A separate device-scoped settings document (`map-layout`) holds the positions of
+graph nodes the user dragged. It never enters the map repository or a host.
+
+- One entry per project identity and node id, holding world coordinates. Nodes
+  that were never dragged, and the project node, are laid out automatically.
+- A position is saved once, when a drag is released. Saved positions apply
+  before the automatic layout settles.
+- Each write applies only the new drags to the latest stored revision, so
+  another window's drags survive. An open window shows them after it next saves
+  or restarts.
+- A project is identified by its normalized remote when the selected host knows
+  it, so hosts share its positions on one device. Otherwise it is identified by
+  host and path.
+- At most 2000 positions are kept; the least recently dragged drop first.
+- If the document cannot be read (corrupt, newer version or storage error) or
+  cannot be written, the map keeps working, the document is not overwritten
+  from an unread state, and nothing is saved elsewhere.
+
 ## 11. MVP scope
 
 In:
@@ -342,7 +360,7 @@ Out (later):
 
 - Automatic pull and push.
 - A dedicated conflict-resolution interface.
-- Stored node positions or manual layout.
+- Sharing node positions between devices, and undoing or resetting them.
 - Integrations that read external tools beyond plain links.
 - More than one map repository per host.
 

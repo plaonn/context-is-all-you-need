@@ -2,6 +2,7 @@ import { Icon } from "@getpaseo/plugin/client/ui";
 import { useTranslation } from "@getpaseo/plugin/client";
 import { messages } from "./strings";
 import { BadgeChip } from "./badge";
+import type { Pin, Pins } from "./layout";
 import {
   fitCenter,
   separate,
@@ -41,6 +42,10 @@ export function Graph({
   counts,
   onAll,
   onAdd,
+  pins,
+  layoutReady,
+  layoutUnavailable,
+  onPin,
 }: {
   project: string;
   nodes: GraphNode[];
@@ -50,6 +55,10 @@ export function Graph({
   counts: Record<string, string>;
   onAll: () => void;
   onAdd: () => void;
+  pins: Pins;
+  layoutReady: boolean;
+  layoutUnavailable: boolean;
+  onPin: (id: string, position: Pin) => void;
 }) {
   const { t } = useTranslation(messages);
   const urgentRank = Math.min(
@@ -78,7 +87,10 @@ export function Graph({
   const autoFit = useRef(true);
   const selectRef = useRef(onSelect);
   selectRef.current = onSelect;
+  const pinSignature = JSON.stringify(pins);
+  // Stored pins apply before physics runs; other nodes stay automatic.
   useEffect(() => {
+    if (!layoutReady) return;
     setPositions((old) => {
       const next: Record<string, Point> = {};
       nodes.forEach((n, i) => {
@@ -91,18 +103,25 @@ export function Graph({
           : n.id.startsWith("ws:")
             ? 280
             : 180;
-        next[n.id] = old[n.id] ??
+        const point = old[n.id] ??
           sessions.get(project)?.[n.id] ?? {
             x: 350 + Math.cos(i * 2.4) * radius,
             y: 260 + Math.sin(i * 2.4) * radius,
             vx: 0,
             vy: 0,
           };
+        const saved = pins[n.id];
+        next[n.id] = saved ? pin(point, saved.x, saved.y) : point;
       });
       return next;
     });
     setHeat((h) => h + 1);
-  }, [project, nodes.map((n) => n.id + ":" + n.parent).join("|")]);
+  }, [
+    project,
+    nodes.map((n) => n.id + ":" + n.parent).join("|"),
+    layoutReady,
+    pinSignature,
+  ]);
   const centered = useRef<string | null>(null);
   useEffect(() => {
     if (!selected) {
@@ -121,6 +140,7 @@ export function Graph({
     }
   }, [selected, positions, size.width, size.height]);
   useEffect(() => {
+    if (!layoutReady) return;
     let alpha = 1,
       handle: ReturnType<typeof setTimeout>;
     let cancelled = false;
@@ -203,7 +223,12 @@ export function Graph({
       cancelled = true;
       clearTimeout(handle);
     };
-  }, [heat, project, nodes.map((n) => n.id + ":" + n.parent).join("|")]);
+  }, [
+    heat,
+    project,
+    nodes.map((n) => n.id + ":" + n.parent).join("|"),
+    layoutReady,
+  ]);
   useEffect(() => {
     if (!settled || !autoFit.current || selected || !measured.current) return;
     const root = rootId ? positions[rootId] : undefined;
@@ -308,6 +333,20 @@ export function Graph({
           </Pressable>
         ))}
       </View>
+      {layoutUnavailable && (
+        <Text
+          style={{
+            position: "absolute",
+            left: 12,
+            bottom: 8,
+            zIndex: 10,
+            fontSize: 11,
+            color: colors.foregroundMuted,
+          }}
+        >
+          {t("layoutUnavailable")}
+        </Text>
+      )}
       <View style={{ flex: 1 }} {...pan.panHandlers}>
         <View
           style={{
@@ -397,12 +436,7 @@ export function Graph({
                   scaleRef={scaleRef}
                   setPositions={setPositions}
                   onSelect={() => selectRef.current(n.id)}
-                  savePosition={(point) => {
-                    sessions.set(project, {
-                      ...sessions.get(project),
-                      [n.id]: point,
-                    });
-                  }}
+                  savePosition={(position) => onPin(n.id, position)}
                   reheat={() => {
                     autoFit.current = false;
                     setHeat((h) => h + 1);
@@ -459,7 +493,7 @@ function GraphItem({
   setPositions: React.Dispatch<React.SetStateAction<Record<string, Point>>>;
   onSelect: () => void;
   reheat: () => void;
-  savePosition: (point: Point) => void;
+  savePosition: (position: Pin) => void;
   selected: boolean;
   colors: PluginScreenProps["theme"]["colors"];
   counts: string;
@@ -470,6 +504,7 @@ function GraphItem({
   current.current = point;
   const base = useRef(point);
   const moved = useRef(false);
+  const dragged = useRef<Pin>(point);
   const callback = useRef({ onSelect, reheat, savePosition });
   callback.current = { onSelect, reheat, savePosition };
   const responder = useMemo(
@@ -488,15 +523,17 @@ function GraphItem({
           if (!moved.current) return;
           const x = base.current.x + g.dx / scaleRef.current,
             y = base.current.y + g.dy / scaleRef.current;
-          setPositions((old) => {
-            const point = pin(old[node.id], x, y);
-            callback.current.savePosition(point);
-            return { ...old, [node.id]: point };
-          });
+          dragged.current = { x, y };
+          setPositions((old) => ({
+            ...old,
+            [node.id]: pin(old[node.id], x, y),
+          }));
         },
         onPanResponderRelease: () => {
-          if (moved.current) callback.current.reheat();
-          else callback.current.onSelect();
+          if (moved.current) {
+            callback.current.savePosition(dragged.current);
+            callback.current.reheat();
+          } else callback.current.onSelect();
         },
       }),
     [node.id, setPositions, scaleRef],
