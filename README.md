@@ -6,7 +6,7 @@ for the format, tool interface, and cross-host behavior.
 
 Install the plugin from this checkout on a compatible Paseo host. In **Settings →
 Plugins → Idea map**, set the absolute path of a format 1 map repository on that
-host. Open **Idea map** from the sidebar. Paseo projects, workspaces and agents
+host. Open **Context Map** from the sidebar. Paseo projects, workspaces and agents
 appear without setup. Add idea nodes to a project, then create a workspace from
 an idea or link an existing workspace to it. Node edits are committed locally;
 the plugin does not pull or push.

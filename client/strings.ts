@@ -1,6 +1,6 @@
 import { defineTranslations } from "@getpaseo/plugin/client";
 export const en = {
-  map: "Idea map",
+  map: "Context Map",
   all: "All projects",
   add: "Add idea",
   zoomIn: "Zoom in",
@@ -68,7 +68,7 @@ export const en = {
   linkFailed: "Created but linking failed",
 } as const;
 export const ko: Record<keyof typeof en, string> = {
-  map: "아이디어 지도",
+  map: "맥락 지도",
   all: "전체 프로젝트",
   add: "아이디어 추가",
   zoomIn: "확대",
