@@ -42,18 +42,18 @@ Let the user decide priorities from one map, without entering any thread.
   links a workspace to a node; a workspace created from a node is linked to it
   automatically. Agents may propose ideas and links; the user decides.
 - **R7 Public-safe.** This repository holds no user data (see `AGENTS.md`).
-- **R8 Return at a glance (next).** When the user opens a project after time
+- **R8 Return at a glance (in part).** When the user opens a project after time
   away, the map shows without text to read: how far each idea got, whose turn
   it is, what is blocked, what exists on one machine only, and what changed
   since the user last looked. Only the last decision needs words, in the
   project node's detail panel (section 7, Returning to a project).
-- **R9 Works from what exists (next).** The project's git repository alone is
+- **R9 Works from what exists (in part).** The project's git repository alone is
   enough for a useful map. Every other source is an optional, read-only
   adapter. The plugin depends on no instruction set, agent convention or
   particular tracker. Tools that want a more accurate map write the plugin's
   own record format (section 5, Handoff record); nothing else has to know about
   them.
-- **R10 Recorded or inferred (next).** A state that comes from a record is drawn
+- **R10 Recorded or inferred (in part).** A state that comes from a record is drawn
   solid; a state the plugin worked out is drawn outlined. When it cannot tell,
   it draws nothing. The detail panel names the source and date.
 
@@ -277,11 +277,17 @@ The single-project view reads like a mind map, not a set of cards.
 - **Words:** UI text follows the app language (Korean and English in the MVP).
   Rows and headers use badges and counts, not sentences joined with dots.
 
-### Returning to a project (next)
+### Returning to a project
 
 Coming back to a project after days away is where the user most needs the map
 (R8). The same data serves the single-project view and the overview's project
 roots.
+
+Implemented from git and the map repository: the local mark, changed dots from
+node `updated` and work commits, the changed count on the project node and on
+the overview's project roots, the last look, and the detail panel's why, how far
+and blocked by lines. Whose turn, last decision, handoff records, agent activity
+as a change, and the task app and execution tracker sources are next.
 
 | Question | On the map | Comes from |
 | --- | --- | --- |
@@ -289,8 +295,8 @@ roots.
 | How far did it get | Idea status tag; done ideas dimmed | Node `status`, `handoff.outcome` |
 | Whose turn | Status badge and halo; `handoff.turn: user` shows **Decision needed** even with no live agent | `handoff`, agent summary, attention |
 | What is blocked | `blocked` tag | Node `status` |
-| Only on one machine | **local** mark on a work node whose branch has commits on no remote | Project git repository |
-| What changed while away | **changed** dot on nodes that changed since the last look; the project node shows the count ("3 changed") | Node `updated`, `handoff.at`, commits, agent activity |
+| Only on one machine | **local** mark (outlined) on a work node whose checkout has commits that no remote branch contains | Project git repository |
+| What changed while away | **changed** dot on nodes that changed since the last look; the project node shows the count ("3 changed") | Node `updated`, the work checkout's head commit date; next: `handoff.at`, agent activity |
 | Last decision | Text in the project node's detail panel | `handoff.outcome`, idea notes |
 
 - Recorded states are drawn solid and inferred ones outlined (R10), for badges,
@@ -298,10 +304,16 @@ roots.
 - The last look is kept per device and project (section 10). It moves forward
   when the user leaves the single-project view. A first visit shows no changed
   dots.
-- **Project node detail panel:** five lines in a fixed order: why, how far, last
-  decision, whose turn, blocked by. Each ends with its source and date and opens
-  it when selected. A line with nothing behind it is dropped. The same lines can
-  be produced outside the map, for a chat or a notification.
+- **Project node detail panel:** selecting the project node opens five lines in
+  a fixed order: why, how far, last decision, whose turn, blocked by. Each ends
+  with its source and date, says "inferred" when inferred, and selects its idea
+  when it has one. A line with nothing behind it is dropped. The same lines can
+  be produced outside the map, for a chat or a notification. Blocked by lists
+  the blocked ideas, newest first, three by name and the rest as a count.
+- Git is read only for the selected host's projects and their non-background
+  workspaces. A project on another host shows no git lines, marks or commit
+  changes; if the selected host cannot read a project's repository, the panel
+  says so.
 
 Only the project's git repository is required (R9). The other sources are
 read-only adapters. If one fails, what it would draw is left out and the project
@@ -310,7 +322,7 @@ newest dated record wins.
 
 | Source | Gives |
 | --- | --- |
-| Project git repository (required) | Default branch head and date; branches ahead of their upstream or without one |
+| Project git repository (required) | Default branch head, its date and recent commit dates; README opening; per work checkout, its branch, head and commits on no remote |
 | Map repository | Ideas, their status and notes; handoff records |
 | Paseo | Live threads, attention reasons, agent summaries |
 | Task app, through a node link | The user's own notes and decisions on the linked item |
@@ -318,8 +330,12 @@ newest dated record wins.
 
 When nothing is recorded, the plugin infers:
 
-- **How far:** commits on the default branch since the last record. A branch
-  ahead of its upstream, or with none, gets the local mark.
+- **How far:** the default branch's latest commit, and how many first-parent
+  commits it gained since the last look. The default branch is the remote's
+  default (`origin/HEAD`), else `main` or `master`, else the checked-out branch;
+  of the local and `origin` copies, the newer head is used. A work checkout with
+  commits that no remote branch contains gets the local mark; one with no
+  remote at all gets none, since nothing could be compared.
 - **Whose turn:** the user's if a linked agent waits on a permission prompt or
   its last turn ended with a question (tail summary, section 6); an agent's if
   one is running; otherwise nothing is drawn.
@@ -429,6 +445,10 @@ with the line as `outcome`.
 ## 9. Git behavior
 
 - Each change is a local commit with a short generated message.
+- Project repositories are only read, with `git --no-optional-locks` and no
+  command that can run repository hooks (no `status` or `diff`). The plugin
+  server answers `git.read` with facts for absolute paths the client names, and
+  null for a path it cannot read.
 - The plugin does not pull or push. The user may sync the map repository manually.
 - When a node has uncommitted changes or a conflict, the plugin refuses to
   overwrite it. Resolve the conflict with git before editing that node.
@@ -456,10 +476,12 @@ graph nodes the user dragged. It never enters the map repository or a host.
   cannot be written, the map keeps working, the document is not overwritten
   from an unread state, and nothing is saved elsewhere.
 
-Next: a third device-scoped document (`last-look`) holds, per project
-identity, when the user last left that project's single-project view. Like
-`map-layout` it never enters the map repository or a host. If it cannot be read,
-the map shows no changed dots instead of guessing.
+A third device-scoped document (`last-look`) holds, per project identity, when
+the user last left that project's single-project view, for the overview or
+another project. Like `map-layout` it never enters the map repository or a host,
+and writes apply only the new leaves to the latest stored revision. At most 500
+projects are kept; the least recently left drop first. If it cannot be read, the
+map shows no changed dots instead of guessing.
 
 ## 11. MVP scope
 
@@ -483,9 +505,8 @@ Out (later):
 
 Next (returning to a project, R8 to R10):
 
-- The marks, last look and detail panel in section 7, Returning to a project.
-- Git, map repository and Paseo sources; handoff records, and `ciayn_report`
-  writing them.
+- Whose turn and last decision in section 7, Returning to a project, from
+  Paseo and handoff records; `ciayn_report` writing handoff records.
 - Task app and execution tracker sources after that. They read the item behind
   a node link, so no feature requires a specific product.
 

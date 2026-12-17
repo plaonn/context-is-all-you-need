@@ -74,3 +74,29 @@ export const acceptRpc = defineRpc({
   }),
   output: z.object({ ok: z.boolean() }),
 });
+const commit = z.object({ id: z.string(), at: z.string(), subject: z.string() });
+/** A work checkout. `unpushed` is null when the repository has no remote. */
+export const workGit = z.object({
+  branch: z.string().nullable(),
+  head: commit,
+  unpushed: z.number().int().nonnegative().nullable(),
+});
+/** A project repository: default branch and README opening, for returning. */
+export const projectGit = z.object({
+  branch: z
+    .object({ name: z.string(), head: commit, recent: z.array(z.string()) })
+    .nullable(),
+  readme: z.object({ text: z.string(), at: z.string().nullable() }).nullable(),
+});
+/** Git facts per absolute path on this host; null when a path cannot be read. */
+export const gitRpc = defineRpc({
+  name: "git.read",
+  input: z.object({
+    projects: z.array(z.string()).max(500),
+    workspaces: z.array(z.string()).max(500),
+  }),
+  output: z.object({
+    projects: z.record(z.string(), projectGit.nullable()),
+    workspaces: z.record(z.string(), workGit.nullable()),
+  }),
+});

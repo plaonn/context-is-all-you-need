@@ -12,11 +12,13 @@ import {
   saveRpc,
   projectRpc,
   acceptRpc,
+  gitRpc,
   link,
   status,
 } from "./shared/contracts";
 import { MapStore } from "./server/map";
 import { tailSummary } from "./server/summary";
+import { readAll, readProject, readWork } from "./server/git";
 export default function contribute(server: PluginServerContext) {
   const config = server.registerSettings(settings);
   const starts = new Map<string, number>();
@@ -45,6 +47,11 @@ export default function contribute(server: PluginServerContext) {
   server.handle(identityRpc, async ({ paths }) =>
     (await store()).identities(paths),
   );
+  // Needs no map repository: git alone is enough to show where work stands.
+  server.handle(gitRpc, async ({ projects, workspaces }) => ({
+    projects: await readAll(projects, readProject),
+    workspaces: await readAll(workspaces, readWork),
+  }));
   server.handle(matchRpc, async ({ paths }) => (await store()).match(paths));
   server.handle(saveRpc, async (input) =>
     serialize(async () => (await store()).save(input)),

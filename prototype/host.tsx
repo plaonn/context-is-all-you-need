@@ -4,18 +4,26 @@ import { Text } from "react-native";
 import { projects, identityKey } from "./fixture";
 
 const at = new Date(Date.now() - 20 * 60_000).toISOString();
+// Older than the preview's last look, so only some nodes show as changed.
+const old = new Date(Date.now() - 3 * 86_400_000).toISOString();
+const lastLook = new Date(Date.now() - 86_400_000).toISOString();
 const byPath = new Map(projects.map((p) => [`/fixture/${p.key}`, p]));
 const paseoProjects = projects.map((p) => ({
   ref: { key: p.key },
   hostId: "preview",
   rootPath: `/fixture/${p.key}`,
   displayName: p.title,
+  kind: "git",
 }));
 const threads = projects.flatMap((p) =>
   p.threads.map((thread, i) => ({ ...thread, project: p.key, id: p.key + i })),
 );
 const workspaces = threads.map((t) => ({
   ref: { key: "w" + t.id },
+  hostId: "preview",
+  background: false,
+  projectKind: "git",
+  directory: `/fixture/${t.project}/w${t.id}`,
   project: { key: t.project },
   name: t.title,
   title: t.title,
@@ -38,24 +46,50 @@ const agents = threads.map((t) => ({
     },
   },
 }));
-const answers: Record<string, (input: { paths: string[] }) => unknown> = {
+const answers: Record<string, (input: any) => unknown> = {
   "map.read": () => ({
     projects: projects.map((p) => ({
       key: p.key,
       title: p.title,
-      nodes: p.nodes.map(([id, parent, title, status]) => ({
+      nodes: p.nodes.map(([id, parent, title, status], i) => ({
         id,
         parent,
         title,
         status,
         links: [],
-        created: at,
-        updated: at,
+        created: old,
+        updated: i % 2 ? old : at,
         notes: "Illustrative fixture note.",
       })),
     })),
   }),
-  "project.identities": ({ paths }) =>
+  // Every first work checkout has two commits on no remote.
+  "git.read": ({ projects: roots, workspaces: dirs }: any) => ({
+    projects: Object.fromEntries(
+      roots.map((root: string) => [
+        root,
+        {
+          branch: {
+            name: "main",
+            head: { id: "0".repeat(40), at, subject: "Illustrative commit" },
+            recent: [at, at, old],
+          },
+          readme: { text: "Illustrative README opening.", at: old },
+        },
+      ]),
+    ),
+    workspaces: Object.fromEntries(
+      dirs.map((dir: string, i: number) => [
+        dir,
+        {
+          branch: "work",
+          head: { id: "1".repeat(40), at: i % 2 ? old : at, subject: "Work" },
+          unpushed: i % 3 ? 0 : 2,
+        },
+      ]),
+    ),
+  }),
+  "project.identities": ({ paths }: { paths: string[] }) =>
     Object.fromEntries(
       paths.map((path) => {
         const { key } = byPath.get(path)!;
@@ -66,7 +100,7 @@ const answers: Record<string, (input: { paths: string[] }) => unknown> = {
 };
 export const useRpc = (rpc: { name: string }) =>
   useMemo(
-    () => async (input: { paths: string[] }) => {
+    () => async (input: any) => {
       // `?broken`: the map cannot be read.
       if ((globalThis as any).location.search === "?broken")
         throw new Error("Fixture map read failure");
@@ -92,9 +126,18 @@ export const useProjects = refs(paseoProjects),
   useAgent = find(agents);
 export const usePaseo = () => ({});
 
-// Device settings kept in the preview page's own localStorage.
-const key = "ciayn-preview/map-layout";
-export function useSettings() {
+// Device settings kept in the preview page's own localStorage, one item per
+// settings document. The preview starts as if every project was left a day ago.
+const defaults: Record<string, unknown> = {
+  "map-layout": { pins: {} },
+  "last-look": {
+    looks: Object.fromEntries(
+      projects.map((p) => [identityKey(p.key), lastLook]),
+    ),
+  },
+};
+export function useSettings({ id }: { id: string }) {
+  const key = `ciayn-preview/${id}`;
   const read = () => {
     try {
       return localStorage.getItem(key);
@@ -103,7 +146,7 @@ export function useSettings() {
     }
   };
   const [raw, setRaw] = useState(read);
-  const values = useMemo(() => (raw ? JSON.parse(raw) : { pins: {} }), [raw]);
+  const values = useMemo(() => (raw ? JSON.parse(raw) : defaults[id]), [raw]);
   return {
     status: "ready" as const,
     revision: raw ?? "missing",

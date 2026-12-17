@@ -27,6 +27,12 @@ type GraphNode = TreeNode & {
   detail?: string;
   badge?: Badge;
   dots?: Badge[];
+  /** Changed since the user last left this project. */
+  changed?: boolean;
+  /** Work node whose branch has commits on no remote (inferred from git). */
+  local?: boolean;
+  /** Project node: how many nodes are marked changed. */
+  changedCount?: number;
 };
 const sessions = new Map<string, Record<string, Point>>();
 const viewports = new Map<
@@ -561,7 +567,14 @@ function GraphItem({
       {...responder.panHandlers}
       accessible
       accessibilityRole="button"
-      accessibilityLabel={node.title}
+      accessibilityLabel={[
+        node.title,
+        node.changed ? t("changed") : "",
+        node.local ? t("local") : "",
+        node.changedCount ? `${node.changedCount} ${t("changedCount")}` : "",
+      ]
+        .filter(Boolean)
+        .join(", ")}
       style={{
         position: "absolute",
         left: point.x - (isProject ? 110 : 65),
@@ -595,6 +608,22 @@ function GraphItem({
           : {}),
       }}
     >
+      {node.changed && (
+        <View
+          pointerEvents="none"
+          style={{
+            position: "absolute",
+            top: -4,
+            right: -4,
+            width: 10,
+            height: 10,
+            borderRadius: 5,
+            backgroundColor: colors.accent,
+            borderWidth: 2,
+            borderColor: colors.surface0,
+          }}
+        />
+      )}
       <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
         {isProject && node.badge && (
           <BadgeChip value={node.badge} colors={colors} />
@@ -634,12 +663,34 @@ function GraphItem({
             : node.status}
         </Text>
       )}
+      {isWork && node.local && (
+        // Outlined, because git only lets the plugin infer it (R10).
+        <View
+          style={{
+            alignSelf: "flex-start",
+            marginTop: 3,
+            paddingHorizontal: 5,
+            borderRadius: 6,
+            borderWidth: 1,
+            borderColor: colors.statusWarning,
+          }}
+        >
+          <Text style={{ color: colors.statusWarning, fontSize: 10 }}>
+            {t("local")}
+          </Text>
+        </View>
+      )}
       {isProject && (
         <Text
           numberOfLines={2}
           style={{ color: colors.foregroundMuted, fontSize: 10 }}
         >
           {node.detail}
+        </Text>
+      )}
+      {isProject && !!node.changedCount && (
+        <Text style={{ color: colors.accent, fontSize: 11, fontWeight: "600" }}>
+          {node.changedCount} {t("changedCount")}
         </Text>
       )}
     </View>

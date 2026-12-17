@@ -16,6 +16,11 @@ single-project view shows one project as a graph you can drag, pan and zoom.
 Agents can report a summary or propose ideas and links using the provided
 tools. The user accepts proposals.
 
+When you come back to a project, the map marks what changed since you last
+left it on this device and work that exists only in a local checkout. Select
+the project node for why it exists, how far it got and what is blocked, read
+from the map and the project's git repository.
+
 Requires Paseo 0.18.2 or later, Git, and a separate map repository. The server
 reads the configured checkout and project remotes and writes local map commits.
 Workspace links, proposals and summaries are stored as Paseo metadata. No model

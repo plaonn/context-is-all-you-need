@@ -23,6 +23,8 @@ export type OverviewProject = {
   attention: ReturnType<typeof attention>;
   /** False when the selected host's map could not be matched to it. */
   mapped: boolean;
+  /** Ideas and work nodes changed since the user last left the project. */
+  changed: number;
 };
 type Colors = PluginScreenProps["theme"]["colors"];
 type Open = (project: string, node?: string) => void;
@@ -162,6 +164,17 @@ export function Portfolio({
                 >
                   {project.title}
                 </Text>
+                {project.changed > 0 && (
+                  <Text
+                    style={{
+                      color: colors.accent,
+                      fontSize: 11,
+                      fontWeight: "700",
+                    }}
+                  >
+                    {project.changed} {t("changedCount")}
+                  </Text>
+                )}
                 <Attention counts={project.attention} colors={colors} />
               </Pressable>
               {tree.rows.map((row, r) => {

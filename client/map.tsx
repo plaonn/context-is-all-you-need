@@ -5,6 +5,13 @@ import { BadgeChip } from "./badge";
 import { summaryLine } from "../shared/summary-text";
 import { Graph } from "./graph";
 import { useLayout } from "./use-layout";
+import { useLastLook } from "./use-last-look";
+import {
+  after,
+  isLocal,
+  projectLines,
+  type DetailLine,
+} from "./return-model";
 import { useProjectBack } from "./use-project-back";
 import { Attention, Portfolio } from "./portfolio";
 import {
@@ -42,6 +49,7 @@ import {
   mapRpc,
   identityRpc,
   saveRpc,
+  gitRpc,
   type node,
 } from "../shared/contracts";
 import type { z } from "zod";
@@ -156,7 +164,9 @@ export function MapScreen(props: PluginScreenProps) {
     read = useRpc(mapRpc),
     identify = useRpc(identityRpc),
     save = useRpc(saveRpc),
-    layout = useLayout();
+    readGit = useRpc(gitRpc),
+    layout = useLayout(),
+    looks = useLastLook();
   const agentRefs = useAgents({ where: (a) => a.status !== "closed" }),
     wsRefs = useWorkspaces({ where: (w) => !w.archivingAt }),
     projectRefs = useProjects();
@@ -219,6 +229,43 @@ export function MapScreen(props: PluginScreenProps) {
     placeholderData: (previous, query) =>
       query?.queryKey[2] === props.host.id ? previous : undefined,
   });
+  // Git facts for this host's git projects and their regular workspaces.
+  const gitPaths = useMemo(() => {
+    const local = (hostId: string) => hostId === props.host.id;
+    return {
+      projects: Array.from(
+        new Set(
+          Object.values(projects)
+            .filter((p) => local(p.hostId) && p.kind === "git")
+            .map((p) => p.rootPath),
+        ),
+      ).sort(),
+      workspaces: Array.from(
+        new Set(
+          Object.values(workspaces)
+            .filter(
+              (w) =>
+                local(w.hostId) && !w.background && w.projectKind === "git",
+            )
+            .map((w) => w.directory),
+        ),
+      ).sort(),
+    };
+  }, [projects, workspaces, props.host.id]);
+  const gitFacts = useQuery({
+    queryKey: [
+      "ciayn",
+      "git",
+      props.host.id,
+      gitPaths.projects,
+      gitPaths.workspaces,
+    ],
+    queryFn: () => readGit(gitPaths),
+    enabled: gitPaths.projects.length + gitPaths.workspaces.length > 0,
+    staleTime: 30000,
+    placeholderData: (previous, query) =>
+      query?.queryKey[2] === props.host.id ? previous : undefined,
+  });
   const [filter, setFilter] = useState<string | null>(null),
     [selected, setSelected] = useState<string | null>(null),
     [collapsed, setCollapsed] = useState<Record<string, boolean>>({}),
@@ -245,6 +292,13 @@ export function MapScreen(props: PluginScreenProps) {
     setView("map");
   };
   useProjectBack(props.layout?.platform, filter !== null, backToOverview);
+  // Leaving a project, to the overview or another project, moves its last look.
+  useEffect(() => {
+    if (!filter) return;
+    void gitFacts.refetch();
+    const project = filter;
+    return () => looks.leave(project);
+  }, [filter]);
   const stateText = (b: Badge) =>
     ({
       Error: t("error"),
@@ -303,6 +357,35 @@ export function MapScreen(props: PluginScreenProps) {
   const visibleAgents = (g: Group) =>
     list.filter((a) => g.workspaces.some((w) => w.ref.key === a.workspace.key));
   const live = (w: Workspace) => forWs(w).length > 0;
+  /** Undefined while unknown or not readable here; null when git failed. */
+  const projectGit = (g: Group) => {
+    const local = g.projects.find(
+      (p) => p.hostId === props.host.id && p.kind === "git",
+    );
+    if (!local) return undefined;
+    if (gitFacts.isError) return null;
+    return gitFacts.data?.projects[local.rootPath];
+  };
+  const workGit = (w: Workspace) =>
+    w.hostId === props.host.id && !w.background && w.projectKind === "git"
+      ? (gitFacts.data?.workspaces[w.directory] ?? undefined)
+      : undefined;
+  /** Graph ids marked changed since the last look, for the graph and roots. */
+  const changes = (g: Group, ws: Workspace[]) => {
+    const look = looks.since(g.key);
+    const ids = new Set<string>();
+    for (const n of g.nodes) if (after(n.updated, look)) ids.add(n.id);
+    for (const w of ws)
+      if (after(workGit(w)?.head.at, look)) ids.add("ws:" + w.ref.key);
+    return ids;
+  };
+  const graphWorkspaces = (g: Group) =>
+    g.workspaces.filter(
+      (w) =>
+        !w.background ||
+        (nodeLink(w)?.project === g.mapKey &&
+          g.nodes.some((n) => n.id === nodeLink(w)?.node)),
+    );
   function edit(
     g: Group,
     n?: Node,
@@ -708,6 +791,46 @@ export function MapScreen(props: PluginScreenProps) {
       {button(t("cancel"), () => setEditing(null))}
     </View>
   );
+  function detailLine(l: DetailLine) {
+    if (l.kind === "unreadable")
+      return (
+        <Text key={l.kind} style={{ color: c.statusDanger }}>
+          {t("gitUnavailable")}
+        </Text>
+      );
+    const label = { why: t("why"), howFar: t("howFar"), blocked: t("blockedBy") }[
+      l.kind
+    ];
+    const source =
+      l.source.kind === "readme"
+        ? t("readme")
+        : l.source.kind === "map"
+          ? t("mapSource")
+          : l.source.kind === "git"
+            ? `git ${l.source.label}`
+            : l.source.label;
+    return (
+      <Pressable
+        key={l.kind}
+        accessibilityRole={l.node ? "button" : undefined}
+        disabled={!l.node}
+        onPress={() => l.node && setSelected(l.node)}
+      >
+        <Text style={muted}>{label}</Text>
+        <Text style={text}>{l.text}</Text>
+        {!!l.since && (
+          <Text style={{ color: c.accent }}>
+            +{l.since} {t("sinceLook")}
+          </Text>
+        )}
+        <Text style={{ ...muted, fontSize: 11 }}>
+          {[source, time(l.at), l.inferred ? t("inferred") : ""]
+            .filter(Boolean)
+            .join(" · ")}
+        </Text>
+      </Pressable>
+    );
+  }
   function projectBody(g: Group) {
     const ws = g.workspaces.filter((w) => !w.background),
       liveWs = ws.filter(live),
@@ -759,14 +882,18 @@ export function MapScreen(props: PluginScreenProps) {
         ),
     );
     const chosen = g.nodes.find((n) => n.id === selected);
-    const graphWs = g.workspaces.filter(
-      (w) =>
-        !w.background ||
-        (nodeLink(w)?.project === g.mapKey &&
-          g.nodes.some((n) => n.id === nodeLink(w)?.node)),
-    );
+    const graphWs = graphWorkspaces(g);
     const chosenWs = graphWs.find((w) => "ws:" + w.ref.key === selected);
     const projectRoot = "project:" + g.key;
+    const chosenProject = isSingle && selected === projectRoot;
+    const changed = isSingle ? changes(g, graphWs) : new Set<string>();
+    const lines = chosenProject
+      ? projectLines({
+          nodes: g.nodes,
+          git: projectGit(g),
+          look: looks.since(g.key),
+        })
+      : [];
     const first = urgent(visibleAgents(g));
     const projectCounts = badgeOrder
       .map((b) => {
@@ -783,6 +910,7 @@ export function MapScreen(props: PluginScreenProps) {
         status: "project",
         badge: first ? badge(first) : ("Idle" as const),
         detail: projectCounts,
+        changedCount: changed.size,
       },
       ...g.nodes.map((n) => ({
         id: n.id,
@@ -790,6 +918,7 @@ export function MapScreen(props: PluginScreenProps) {
         parent: n.parent ?? projectRoot,
         status: n.status,
         dots: ideaAgents(g, n.id).map((a) => badge(a)),
+        changed: changed.has(n.id),
       })),
       ...graphWs.map((w) => {
         const link = nodeLink(w);
@@ -822,6 +951,8 @@ export function MapScreen(props: PluginScreenProps) {
             .join(" · "),
           parent: linked ? link!.node : projectRoot,
           status: linked ? "workspace" : "unlinked workspace",
+          changed: changed.has("ws:" + w.ref.key),
+          local: isLocal(workGit(w)),
         };
       }),
     ];
@@ -930,7 +1061,7 @@ export function MapScreen(props: PluginScreenProps) {
               {unattached.map((w) => wsRow(g, w))}
             </>
           )}
-          {isSingle && (chosen || chosenWs || editing) && (
+          {isSingle && (chosen || chosenWs || chosenProject || editing) && (
             <ScrollView
               style={{
                 width: props.layout.compact ? "100%" : 300,
@@ -957,6 +1088,12 @@ export function MapScreen(props: PluginScreenProps) {
                 setEditing(null);
               })}
               {editor}
+              {!editing && chosenProject && (
+                <View style={{ gap: 10 }}>
+                  <Text style={{ ...text, fontWeight: "700" }}>{g.title}</Text>
+                  {lines.map((l) => detailLine(l))}
+                </View>
+              )}
               {!editing && chosen && (
                 <View>
                   <Text style={text}>{chosen.title}</Text>
@@ -1120,6 +1257,7 @@ export function MapScreen(props: PluginScreenProps) {
       nodes: g.nodes,
       mapped: g.mapKey !== null,
       attention: attention(visibleAgents(g)),
+      changed: changes(g, graphWorkspaces(g)).size,
     }))
     .sort(
       (a, b) => a.title.localeCompare(b.title) || a.key.localeCompare(b.key),
