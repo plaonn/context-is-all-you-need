@@ -42,6 +42,20 @@ Let the user decide priorities from one map, without entering any thread.
   links a workspace to a node; a workspace created from a node is linked to it
   automatically. Agents may propose ideas and links; the user decides.
 - **R7 Public-safe.** This repository holds no user data (see `AGENTS.md`).
+- **R8 Return at a glance (next).** When the user opens a project after time
+  away, the map shows without text to read: how far each idea got, whose turn
+  it is, what is blocked, what exists on one machine only, and what changed
+  since the user last looked. Only the last decision needs words, in the
+  project node's detail panel (section 7, Returning to a project).
+- **R9 Works from what exists (next).** The project's git repository alone is
+  enough for a useful map. Every other source is an optional, read-only
+  adapter. The plugin depends on no instruction set, agent convention or
+  particular tracker. Tools that want a more accurate map write the plugin's
+  own record format (section 5, Handoff record); nothing else has to know about
+  them.
+- **R10 Recorded or inferred (next).** A state that comes from a record is drawn
+  solid; a state the plugin worked out is drawn outlined. When it cannot tell,
+  it draws nothing. The detail panel names the source and date.
 
 ## 4. Concepts
 
@@ -117,6 +131,26 @@ Free-form notes for humans and agents.
 - `parent`: a node id in the same project, or `null` for a root node.
 - `status`: `idea` | `active` | `blocked` | `done` | `dropped`.
 - Unknown front-matter keys are preserved on write.
+
+### Handoff record (optional, next)
+
+A node's front matter may carry a `handoff` block: the latest outcome and whose
+turn it is.
+
+```yaml
+handoff:
+  outcome: First screen works with fixture data      # in the user's words
+  turn: user                                         # user | agent | none
+  ask: Decide whether to build a standalone service  # only when turn is user
+  at: 2026-12-14T09:00:00Z
+  by: agent                                          # user | agent | a tool name
+```
+
+- Any person or tool can write it, inside Paseo or not. Readers that do not
+  know the block keep it, because unknown keys are preserved on write.
+- It is a dated claim, not the truth: commits or thread activity after `at`
+  still show as changed (section 7).
+- Unlike the agent summary in section 6, it outlives the agent that wrote it.
 
 ## 6. Workspace link and agent summary
 
@@ -243,6 +277,55 @@ The single-project view reads like a mind map, not a set of cards.
 - **Words:** UI text follows the app language (Korean and English in the MVP).
   Rows and headers use badges and counts, not sentences joined with dots.
 
+### Returning to a project (next)
+
+Coming back to a project after days away is where the user most needs the map
+(R8). The same data serves the single-project view and the overview's project
+roots.
+
+| Question | On the map | Comes from |
+| --- | --- | --- |
+| Why does it exist | The idea's place in the tree | Map repository |
+| How far did it get | Idea status tag; done ideas dimmed | Node `status`, `handoff.outcome` |
+| Whose turn | Status badge and halo; `handoff.turn: user` shows **Decision needed** even with no live agent | `handoff`, agent summary, attention |
+| What is blocked | `blocked` tag | Node `status` |
+| Only on one machine | **local** mark on a work node whose branch has commits on no remote | Project git repository |
+| What changed while away | **changed** dot on nodes that changed since the last look; the project node shows the count ("3 changed") | Node `updated`, `handoff.at`, commits, agent activity |
+| Last decision | Text in the project node's detail panel | `handoff.outcome`, idea notes |
+
+- Recorded states are drawn solid and inferred ones outlined (R10), for badges,
+  the local mark and status tags alike.
+- The last look is kept per device and project (section 10). It moves forward
+  when the user leaves the single-project view. A first visit shows no changed
+  dots.
+- **Project node detail panel:** five lines in a fixed order: why, how far, last
+  decision, whose turn, blocked by. Each ends with its source and date and opens
+  it when selected. A line with nothing behind it is dropped. The same lines can
+  be produced outside the map, for a chat or a notification.
+
+Only the project's git repository is required (R9). The other sources are
+read-only adapters. If one fails, what it would draw is left out and the project
+node names the source that could not be read. When two sources disagree, the
+newest dated record wins.
+
+| Source | Gives |
+| --- | --- |
+| Project git repository (required) | Default branch head and date; branches ahead of their upstream or without one |
+| Map repository | Ideas, their status and notes; handoff records |
+| Paseo | Live threads, attention reasons, agent summaries |
+| Task app, through a node link | The user's own notes and decisions on the linked item |
+| Execution tracker, through a node link | Outcome lines and markers that the user must act |
+
+When nothing is recorded, the plugin infers:
+
+- **How far:** commits on the default branch since the last record. A branch
+  ahead of its upstream, or with none, gets the local mark.
+- **Whose turn:** the user's if a linked agent waits on a permission prompt or
+  its last turn ended with a question (tail summary, section 6); an agent's if
+  one is running; otherwise nothing is drawn.
+- **Why:** the notes of the nearest active idea; without one, the first
+  paragraph of the project README.
+
 ### What is shown
 
 Both views use the same rules and the same rows for workspaces and agents. They
@@ -337,6 +420,12 @@ arguments from this instruction.
 
 Outside Paseo, tools read and write the files directly using section 5.
 
+Next: `ciayn_report` also writes the handoff record (section 5) on the linked
+node when the calling workspace has a `ciayn.node`, so the outcome outlives the
+agent. `needs-decision` and `needs-review` become `turn: user` with the line as
+`ask`, `in-progress` becomes `turn: agent`, and `done` becomes `turn: none`
+with the line as `outcome`.
+
 ## 9. Git behavior
 
 - Each change is a local commit with a short generated message.
@@ -367,6 +456,11 @@ graph nodes the user dragged. It never enters the map repository or a host.
   cannot be written, the map keeps working, the document is not overwritten
   from an unread state, and nothing is saved elsewhere.
 
+Next: a third device-scoped document (`last-look`) holds, per project
+identity, when the user last left that project's single-project view. Like
+`map-layout` it never enters the map repository or a host. If it cannot be read,
+the map shows no changed dots instead of guessing.
+
 ## 11. MVP scope
 
 In:
@@ -386,6 +480,14 @@ Out (later):
 - Sharing node positions between devices, and undoing or resetting them.
 - Integrations that read external tools beyond plain links.
 - More than one map repository per host.
+
+Next (returning to a project, R8 to R10):
+
+- The marks, last look and detail panel in section 7, Returning to a project.
+- Git, map repository and Paseo sources; handoff records, and `ciayn_report`
+  writing them.
+- Task app and execution tracker sources after that. They read the item behind
+  a node link, so no feature requires a specific product.
 
 ## 12. Feasibility notes
 
