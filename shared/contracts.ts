@@ -60,6 +60,12 @@ export const saveRpc = defineRpc({
   }),
   output: node,
 });
+/** Delete a node; its children move up to its parent. */
+export const deleteRpc = defineRpc({
+  name: "node.delete",
+  input: z.object({ project: z.string(), id: z.string() }),
+  output: z.object({ deleted: z.string(), lifted: z.array(z.string()) }),
+});
 export const projectRpc = defineRpc({
   name: "project.add",
   input: z.object({ title: z.string().min(1), path: z.string().min(1) }),

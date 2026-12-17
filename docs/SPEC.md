@@ -245,8 +245,22 @@ projects at once. The multi-project list and the single-project graph remain.
   layout restarts from the previous positions so it does not jump on refresh.
 - Selecting an idea node shows its workspaces, agents and summary lines, and
   offers: edit, add child idea, branch (either copy it as a sibling idea, or add
-  an alternative under it), and **New workspace**. New workspace creates a Paseo workspace
+  an alternative under it), move, delete, and **New workspace**. New workspace creates a Paseo workspace
   in this project with `ciayn.node` set, so it is linked from the start.
+- **Edit** changes title, status, notes and links. Links are edited as rows of
+  an optional label and a URL, with a button to add a row and one to remove
+  each. Empty rows are dropped, a blank label becomes the URL's host, and an
+  invalid URL is marked on its row and blocks saving.
+- **Move** lists where the idea can go: the project's top level and every idea
+  of the same project except the idea itself and its descendants, so a cycle
+  cannot be chosen. The current parent is checked. The server also refuses a
+  parent that would make a cycle. Moving keeps the idea's id, children and
+  workspace links.
+- **Delete** asks for a second tap and names how many child ideas move up. The
+  children move to the deleted idea's parent (or the top level), so nothing
+  below it is lost. Workspace links to the deleted idea are left as they are; such a
+  workspace shows as an unlinked workspace and can be linked again. The
+  deleted file stays in the map repository's git history.
 - Selecting an unlinked workspace offers **Link to idea**.
 - Done and dropped ideas are dimmed or folded.
 - On compact layouts (phones) the view falls back to a collapsible list.
@@ -444,7 +458,9 @@ with the line as `outcome`.
 
 ## 9. Git behavior
 
-- Each change is a local commit with a short generated message.
+- Each change is a local commit with a short generated message ("Add map
+  node", "Update map node", "Move map node", "Delete map node"). Deleting a
+  node and moving its children up is one commit.
 - Project repositories are only read, with `git --no-optional-locks` and no
   command that can run repository hooks (no `status` or `diff`). The plugin
   server answers `git.read` with facts for absolute paths the client names, and
@@ -489,7 +505,7 @@ In:
 
 - Map overview, multi-project list and single-project graph view (section 7).
 - Automatic recognition of Paseo projects, workspaces and agents.
-- Create, edit and branch idea nodes in the UI.
+- Create, edit, branch, move and delete idea nodes in the UI.
 - New workspace from an idea node with an automatic link; link an existing
   workspace to an idea.
 - `ciayn_report` with the tail fallback; the read and write tools in section 8.

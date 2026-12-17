@@ -149,3 +149,102 @@ test("first idea creates its project metadata in the same local commit", async (
     await rm(source, { recursive: true, force: true });
   }
 });
+test("move commits a new parent and refuses a cycle", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "ciayn-move-"));
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-C", dir, ...args], { stdio: "pipe" });
+  try {
+    git("init");
+    git("config", "user.name", "Example");
+    git("config", "user.email", "test@example.com");
+    await writeFile(path.join(dir, "ciayn.json"), '{"format":1}\n');
+    await mkdir(path.join(dir, "projects", "a"), { recursive: true });
+    await writeFile(
+      path.join(dir, "projects", "a", "project.json"),
+      JSON.stringify({ key: "a", title: "A", match: { remotes: [], paths: [] } }),
+    );
+    git("add", ".");
+    git("commit", "-m", "Initial");
+    const store = new MapStore(dir);
+    const base = { project: "a", status: "idea" as const, links: [], notes: "" };
+    const a = await store.save({ ...base, title: "A", parent: null });
+    const b = await store.save({ ...base, title: "B", parent: a.id });
+    const c = await store.save({ ...base, title: "C", parent: null });
+    await store.save({ ...b, project: "a", id: b.id, parent: c.id });
+    assert.match(git("log", "-1", "--format=%s").toString(), /Move map node/);
+    const moved = (await store.list())[0].nodes.find((n) => n.id === b.id);
+    assert.equal(moved?.parent, c.id);
+    await assert.rejects(
+      store.save({ ...c, project: "a", id: c.id, parent: b.id }),
+      /Parent cycle/,
+    );
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+test("delete lifts children to the parent in one commit and keeps extra keys", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "ciayn-delete-"));
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-C", dir, ...args], { stdio: "pipe" });
+  try {
+    git("init");
+    git("config", "user.name", "Example");
+    git("config", "user.email", "test@example.com");
+    await writeFile(path.join(dir, "ciayn.json"), '{"format":1}\n');
+    await mkdir(path.join(dir, "projects", "a"), { recursive: true });
+    await writeFile(
+      path.join(dir, "projects", "a", "project.json"),
+      JSON.stringify({ key: "a", title: "A", match: { remotes: [], paths: [] } }),
+    );
+    git("add", ".");
+    git("commit", "-m", "Initial");
+    const store = new MapStore(dir);
+    const base = { project: "a", status: "idea" as const, links: [], notes: "" };
+    const root = await store.save({ ...base, title: "Root", parent: null });
+    const mid = await store.save({ ...base, title: "Mid", parent: root.id });
+    const x = await store.save({ ...base, title: "X", parent: mid.id });
+    const y = await store.save({ ...base, title: "Y", parent: mid.id });
+    const yFile = path.join(dir, "projects", "a", "nodes", y.id + ".md");
+    await writeFile(
+      yFile,
+      (await readFile(yFile, "utf8")).replace("---\n", "---\ncustom: kept\n"),
+    );
+    git("commit", "-am", "Custom key");
+    const before = git("rev-list", "--count", "HEAD").toString().trim();
+    const result = await store.remove({ project: "a", id: mid.id });
+    assert.deepEqual(result.lifted.sort(), [x.id, y.id].sort());
+    const nodes = (await store.list())[0].nodes;
+    assert.equal(nodes.some((n) => n.id === mid.id), false);
+    for (const id of [x.id, y.id])
+      assert.equal(nodes.find((n) => n.id === id)?.parent, root.id);
+    assert.equal(parseNode(await readFile(yFile, "utf8")).extra.custom, "kept");
+    assert.equal(
+      Number(git("rev-list", "--count", "HEAD").toString()),
+      Number(before) + 1,
+    );
+    assert.match(git("log", "-1", "--format=%s").toString(), /Delete map node/);
+    assert.equal(git("status", "--porcelain").toString(), "");
+    const clean = await readFile(yFile, "utf8");
+    await writeFile(yFile, clean + "dirty");
+    await assert.rejects(
+      store.remove({ project: "a", id: root.id }),
+      /uncommitted/,
+    );
+    assert.equal(
+      (await store.list())[0].nodes.some((n) => n.id === root.id),
+      true,
+    );
+    await writeFile(yFile, clean);
+    await store.remove({ project: "a", id: root.id });
+    for (const id of [x.id, y.id])
+      assert.equal(
+        (await store.list())[0].nodes.find((n) => n.id === id)?.parent,
+        null,
+      );
+    await assert.rejects(store.remove({ project: "a", id: root.id }), /not found/);
+    await writeFile(yFile, (await readFile(yFile, "utf8")) + "dirty");
+    await assert.rejects(store.remove({ project: "a", id: y.id }), /uncommitted/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

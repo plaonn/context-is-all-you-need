@@ -4,6 +4,7 @@ import {
   writeFile,
   mkdir,
   realpath,
+  unlink,
 } from "node:fs/promises";
 import { execFile as execFileCb } from "node:child_process";
 import { promisify } from "node:util";
@@ -258,11 +259,59 @@ export class MapStore {
       "commit",
       "--only",
       "-m",
-      old ? "Update map node" : "Add map node",
+      !old
+        ? "Add map node"
+        : old.parent !== n.parent
+          ? "Move map node"
+          : "Update map node",
       "--",
       ...files,
     );
     return n;
+  }
+  /**
+   * Delete a node. Its children move up to its parent (or the top level), so
+   * nothing below it is lost. Workspace links are left as they are; a link to
+   * a missing node shows as an unlinked workspace. One local commit.
+   */
+  async remove(input: {
+    project: string;
+    id: string;
+  }): Promise<{ deleted: string; lifted: string[] }> {
+    const p = (await this.list()).find((p) => p.key === safe(input.project));
+    const id = safe(input.id);
+    const old = p?.nodes.find((n) => n.id === id);
+    if (!p || !old) throw Error("Node not found");
+    const dir = path.join(this.root, "projects", p.key, "nodes");
+    const file = (node: string) => path.join(dir, `${safe(node)}.md`);
+    const children = p.nodes.filter((n) => n.parent === id);
+    for (const f of [id, ...children.map((n) => n.id)])
+      await this.assertWritable(file(f));
+    const now = new Date().toISOString();
+    for (const child of children) {
+      const parsed = parseNode(await readFile(file(child.id), "utf8"));
+      const { extra, ...rest } = parsed;
+      await writeFile(
+        file(child.id),
+        writeNode({ ...rest, parent: old.parent, updated: now }, extra),
+        "utf8",
+      );
+    }
+    await unlink(file(id));
+    const files = [id, ...children.map((n) => n.id)].map((f) =>
+      path.relative(this.root, file(f)),
+    );
+    await git(this.root, "add", "-A", "--", ...files);
+    await git(
+      this.root,
+      "commit",
+      "--only",
+      "-m",
+      "Delete map node",
+      "--",
+      ...files,
+    );
+    return { deleted: id, lifted: children.map((n) => n.id) };
   }
   async assertWritable(file: string) {
     const rel = path.relative(this.root, file);

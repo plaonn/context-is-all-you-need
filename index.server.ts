@@ -10,6 +10,7 @@ import {
   identityRpc,
   matchRpc,
   saveRpc,
+  deleteRpc,
   projectRpc,
   acceptRpc,
   gitRpc,
@@ -55,6 +56,9 @@ export default function contribute(server: PluginServerContext) {
   server.handle(matchRpc, async ({ paths }) => (await store()).match(paths));
   server.handle(saveRpc, async (input) =>
     serialize(async () => (await store()).save(input)),
+  );
+  server.handle(deleteRpc, async (input) =>
+    serialize(async () => (await store()).remove(input)),
   );
   server.handle(projectRpc, async ({ title, path }) =>
     serialize(async () => (await store()).addProject(title, path)),

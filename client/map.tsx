@@ -13,6 +13,13 @@ import {
   type DetailLine,
 } from "./return-model";
 import { useProjectBack } from "./use-project-back";
+import {
+  liftedChildren,
+  moveTargets,
+  rowsToLinks,
+  toRows,
+  type LinkRow,
+} from "./idea-edit";
 import { Attention, Portfolio } from "./portfolio";
 import {
   badge as baseBadge,
@@ -49,6 +56,7 @@ import {
   mapRpc,
   identityRpc,
   saveRpc,
+  deleteRpc,
   gitRpc,
   type node,
 } from "../shared/contracts";
@@ -164,6 +172,7 @@ export function MapScreen(props: PluginScreenProps) {
     read = useRpc(mapRpc),
     identify = useRpc(identityRpc),
     save = useRpc(saveRpc),
+    remove = useRpc(deleteRpc),
     readGit = useRpc(gitRpc),
     layout = useLayout(),
     looks = useLastLook();
@@ -282,7 +291,10 @@ export function MapScreen(props: PluginScreenProps) {
   } | null>(null);
   const [title, setTitle] = useState(""),
     [notes, setNotes] = useState(""),
-    [links, setLinks] = useState("[]"),
+    [linkRows, setLinkRows] = useState<LinkRow[]>([]),
+    [linkErrors, setLinkErrors] = useState<("url" | null)[]>([]),
+    [moving, setMoving] = useState(false),
+    [deleting, setDeleting] = useState(false),
     [status, setStatus] = useState<Node["status"]>("idea");
   // Leaving a project always lands on the overview, however it was opened.
   const backToOverview = () => {
@@ -292,6 +304,11 @@ export function MapScreen(props: PluginScreenProps) {
     setView("map");
   };
   useProjectBack(props.layout?.platform, filter !== null, backToOverview);
+  // Move and delete belong to one selected idea; another selection closes them.
+  useEffect(() => {
+    setMoving(false);
+    setDeleting(false);
+  }, [selected, editing]);
   // Leaving a project, to the overview or another project, moves its last look.
   useEffect(() => {
     if (!filter) return;
@@ -405,7 +422,8 @@ export function MapScreen(props: PluginScreenProps) {
     });
     setTitle(n?.title ?? "");
     setNotes(n?.notes ?? "");
-    setLinks(JSON.stringify(n?.links ?? [], null, 2));
+    setLinkRows(toRows(n?.links ?? []));
+    setLinkErrors([]);
     setStatus(n?.status ?? "idea");
   }
   async function action(fn: () => Promise<unknown>) {
@@ -760,12 +778,50 @@ export function MapScreen(props: PluginScreenProps) {
         )}
       </View>
       <Text style={muted}>{t("links")}</Text>
-      <TextInput
-        multiline
-        value={links}
-        onChangeText={setLinks}
-        style={input}
-      />
+      {linkRows.map((row, i) => (
+        <View key={i} style={{ gap: 4 }}>
+          <View style={{ flexDirection: "row", gap: 4, alignItems: "center" }}>
+            <TextInput
+              placeholder={t("linkLabel")}
+              placeholderTextColor={c.foregroundMuted}
+              value={row.label}
+              onChangeText={(label) =>
+                setLinkRows((rows) =>
+                  rows.map((r, j) => (j === i ? { ...r, label } : r)),
+                )
+              }
+              style={{ ...input, flex: 1 }}
+            />
+            {button("×", () => {
+              setLinkRows((rows) => rows.filter((_, j) => j !== i));
+              setLinkErrors((errors) => errors.filter((_, j) => j !== i));
+            })}
+          </View>
+          <TextInput
+            placeholder={t("linkUrl")}
+            placeholderTextColor={c.foregroundMuted}
+            autoCapitalize="none"
+            autoCorrect={false}
+            keyboardType="url"
+            value={row.url}
+            onChangeText={(url) =>
+              setLinkRows((rows) =>
+                rows.map((r, j) => (j === i ? { ...r, url } : r)),
+              )
+            }
+            style={{
+              ...input,
+              borderColor: linkErrors[i] ? c.statusDanger : c.border,
+            }}
+          />
+          {linkErrors[i] && (
+            <Text style={{ color: c.statusDanger }}>{t("badUrl")}</Text>
+          )}
+        </View>
+      ))}
+      {button(t("addLink"), () =>
+        setLinkRows((rows) => [...rows, { label: "", url: "" }]),
+      )}
       <TextInput
         multiline
         placeholder={t("notes")}
@@ -778,11 +834,14 @@ export function MapScreen(props: PluginScreenProps) {
         t("save"),
         () =>
           void action(async () => {
+            const form = rowsToLinks(linkRows);
+            setLinkErrors(form.errors);
+            if (form.errors.some(Boolean)) throw Error(t("badUrl"));
             await save({
               ...editing,
               title,
               status,
-              links: JSON.parse(links),
+              links: form.links,
               notes,
             });
             setEditing(null);
@@ -1133,6 +1192,14 @@ export function MapScreen(props: PluginScreenProps) {
                     {button(t("alternative"), () =>
                       edit(g, chosen, chosen.id, true),
                     )}
+                    {button(t("move"), () => {
+                      setDeleting(false);
+                      setMoving((m) => !m);
+                    })}
+                    {button(t("delete"), () => {
+                      setMoving(false);
+                      setDeleting((d) => !d);
+                    })}
                     {button(
                       t("newWorkspace"),
                       () =>
@@ -1159,6 +1226,67 @@ export function MapScreen(props: PluginScreenProps) {
                         }),
                     )}
                   </View>
+                  {moving && (
+                    <View style={{ gap: 2 }}>
+                      <Text style={muted}>{t("moveTo")}</Text>
+                      {[
+                        {
+                          id: null,
+                          title: t("topLevel"),
+                          depth: 0,
+                          current: chosen.parent === null,
+                        },
+                        ...moveTargets(g.nodes, chosen.id),
+                      ].map((target) => (
+                        <View
+                          key={target.id ?? "top"}
+                          style={{ marginLeft: target.depth * 12 }}
+                        >
+                          {button(
+                            (target.current ? "✓ " : "") + target.title,
+                            () =>
+                              target.current
+                                ? setMoving(false)
+                                : void action(async () => {
+                                    await save({
+                                      project: g.mapKey!,
+                                      id: chosen.id,
+                                      parent: target.id,
+                                      title: chosen.title,
+                                      status: chosen.status,
+                                      links: chosen.links,
+                                      notes: chosen.notes,
+                                    });
+                                    setMoving(false);
+                                  }),
+                          )}
+                        </View>
+                      ))}
+                    </View>
+                  )}
+                  {deleting && (
+                    <View style={{ gap: 4 }}>
+                      <Text style={text}>
+                        {t("deleteConfirm")}: {chosen.title}
+                      </Text>
+                      {liftedChildren(g.nodes, chosen.id).length > 0 && (
+                        <Text style={muted}>
+                          {t("childrenMoveUp")}{" "}
+                          {liftedChildren(g.nodes, chosen.id).length}
+                        </Text>
+                      )}
+                      <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
+                        {button(t("deleteNow"), () =>
+                          void action(async () => {
+                            await remove({ project: g.mapKey!, id: chosen.id });
+                            setDeleting(false);
+                            setSelected(null);
+                          }),
+                        )}
+                        {button(t("cancel"), () => setDeleting(false))}
+                      </View>
+                    </View>
+                  )}
                 </View>
               )}
               {!editing && chosenWs && (
